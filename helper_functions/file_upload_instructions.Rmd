@@ -7,12 +7,12 @@
 - Recommended file extension: `.cpp`
 
 ### Upload Workflow
-1. Navigate to the "Drop or Upload Model Files" section
+1. Navigate to the "Model files" section
 2. Select your mrgsolve `.cpp` model file
-3. Select "mrgsolve (.cpp)" in the File Format dropdown
-4. Preview the model code using "View Model Code"
+3. Select "mrgsolve (.cpp)" in the File format dropdown
+4. Preview the model code using "Open in the editor"
 5. Review the model in the Model Editor
-6. Confirm upload by clicking "Save Model"
+6. Confirm upload by clicking "Save model"
 
 ### Model File Requirements
 - Valid mrgsolve C++ model file
@@ -45,7 +45,7 @@ The `nonmem2mrgsolve` package streamlines the translation of NONMEM models to mr
 1. Select required files:
    - NONMEM control file (`.ctl` or `.mod`)
    - Corresponding `.ext` file
-2. Choose "NONMEM (.ctl/.lst)" in the File Format dropdown
+2. Choose "NONMEM (.ctl/.lst)" in the File format dropdown
 3. Initiate conversion with "Convert to mrgsolve"
 4. Review the translated model in the Model Editor
 

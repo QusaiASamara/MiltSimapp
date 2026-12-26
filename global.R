@@ -27,14 +27,22 @@ check_and_install_packages <- function(required_packages) {
 
 # Define required packages
 required_packages <- c(
-  "shiny", "shinyjs", "shinyWidgets", "shinycssloaders", "shinydashboard", "shinyAce",
-  "ggplot2", "dplyr", "stringr", "tidyr", "data.table", "mrgsolve", "shinythemes", 
+  "shiny", "shinyjs", "shinyWidgets", "shinycssloaders", "shinyAce",
+  "ggplot2", "dplyr", "stringr", "tidyr", "data.table", "mrgsolve", 
   "plotly", "DT", "gt", "kableExtra", "leaflet", "htmltools", "conflicted", "cowplot",
   "fontawesome", "devtools", "magrittr"
 )
 
 # Check, install if needed, and load packages
 check_and_install_packages(required_packages)
+
+# Used without being attached: plyr hides dplyr functions when it is, and the
+# interface needs a recent bslib
+if (!requireNamespace("plyr", quietly = TRUE)) install.packages("plyr")
+if (!requireNamespace("bslib", quietly = TRUE) || packageVersion("bslib") < "0.7.0") {
+  message("Installing a recent version of bslib")
+  install.packages("bslib")
+}
 
 # Install nonmem2mrgsolve from GitHub if not already installed
 if (!requireNamespace("nonmem2mrgsolve", quietly = TRUE)) {
