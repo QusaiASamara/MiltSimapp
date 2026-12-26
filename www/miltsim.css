@@ -133,6 +133,11 @@ a:focus-visible, button:focus-visible, summary:focus-visible {
 .btn-quiet.is-delete:hover { background: #fcebeb; }
 
 /* ---- result controls and tables ---- */
+.download-menu { min-width: 290px; padding: 0.4rem 0; border-color: var(--ms-line); }
+.download-menu .dropdown-item { padding: 0.4rem 1rem; white-space: normal; }
+.download-menu .dropdown-header { color: var(--ms-muted); font-size: 0.8rem; margin: 0; }
+.download-note { display: block; font-size: 0.82rem; color: var(--ms-muted); }
+.download-menu .dropdown-item:active .download-note { color: #fff; }
 .result-controls { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 .result-controls .shiny-input-container { width: 280px; max-width: 100%; margin-bottom: 1rem; }
 .ms-page .nav-underline { border-bottom: 1px solid var(--ms-line); margin-bottom: 1.25rem; --bs-nav-underline-gap: 1.5rem; }

@@ -357,7 +357,8 @@ user_guide_ui <- function() {
           tags$li("Add comparator regimen(s), including any custom weight bands, candidate doses, loading dose, or scored dosage-form strength."),
           tags$li("Leave custom exposure limits disabled to derive the 95th-percentile AUC and 5th-percentile T>EC90 targets from the reference, or enter prespecified limits if required."),
           tags$li("Select ", tags$strong("Run simulation"), ". The Results page opens when the run is complete."),
-          tags$li("Review target attainment, weight-stratified exposure, PK profiles, proposed doses, and PK summary statistics. A regimen should not be selected solely from a population-level score if an individual weight band shows clinically important under- or overexposure.")
+          tags$li("Review target attainment, weight-stratified exposure, PK profiles, proposed doses, and PK summary statistics. A regimen should not be selected solely from a population-level score if an individual weight band shows clinically important under- or overexposure."),
+          tags$li("Use ", tags$strong("Download"), " on the Results page to save the result tables, the simulated datasets and the settings of the run.")
         )
       ),
 

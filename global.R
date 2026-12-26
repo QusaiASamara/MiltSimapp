@@ -36,9 +36,10 @@ required_packages <- c(
 # Check, install if needed, and load packages
 check_and_install_packages(required_packages)
 
-# Used without being attached: plyr hides dplyr functions when it is, and the
-# interface needs a recent bslib
+# Used without being attached: plyr hides dplyr functions when it is, zip packs
+# the downloads, and the interface needs a recent bslib
 if (!requireNamespace("plyr", quietly = TRUE)) install.packages("plyr")
+if (!requireNamespace("zip", quietly = TRUE)) install.packages("zip")
 if (!requireNamespace("bslib", quietly = TRUE) || packageVersion("bslib") < "0.7.0") {
   message("Installing a recent version of bslib")
   install.packages("bslib")

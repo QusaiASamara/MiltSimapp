@@ -114,6 +114,16 @@ server <- function(input, output, session) {
     if (loaded) {
       is_import <- input$population_type == "import"
       limit <- function(name) input[[paste0(name, if (is_import) "_imp" else "")]]
+      generated <- !is_import && input$population %in%
+        c("Pediatric Eastern African Virtual VL Population", "WHO Virtual Population")
+      population_name(if (is_import) {
+        paste("Imported file", input$upload_csv$name)
+      } else if (generated) {
+        paste0(input$population, ", ", input$subj_num, " individuals per sex and age in ", input$age_unit,
+               ", seed ", if (input$use_seed) input$seed_value else "chosen at random")
+      } else {
+        input$population
+      })
       population_limits(sprintf(
         "Limited to age %s to %s years, weight %s to %s kg and height %s to %s cm.",
         limit("min_age"), limit("max_age"), limit("min_WT"), limit("max_WT"),
@@ -128,6 +138,7 @@ server <- function(input, output, session) {
   })
   
   population_limits <- reactiveVal("")
+  population_name <- reactiveVal("")
   adults_left_out <- reactiveVal(FALSE)
   
   output$population_summary <- renderUI({
@@ -589,7 +600,19 @@ server <- function(input, output, session) {
       tec90_limit = lower_ci_obs_TOEC90,
       custom_limit = isTRUE(input$custom_limit) && !(is.na(input$upp_limit) && is.na(input$lower_limit)),
       max_weight = input$weight,
-      n = sum(floor(data()$WHO_data_HT_WT_FFM$WT) < input$weight)
+      n = sum(floor(data()$WHO_data_HT_WT_FFM$WT) < input$weight),
+      # Kept for the downloads, which describe this run even if the setup changes
+      population = data()$WHO_data_HT_WT_FFM,
+      time = Sys.time(),
+      settings = list(
+        population = population_name(),
+        population_limits = population_limits(),
+        model = if (input$model == "Upload Own Model") rv$uploaded_model_name else input$model,
+        iiv = if (input$model != "Upload Own Model") input$IIV,
+        ruv = if (input$model != "Upload Own Model") input$RUV,
+        end = input$End_sim,
+        delta = input$delta_sim
+      )
     ))
     go_to("results")
   })
@@ -797,6 +820,34 @@ server <- function(input, output, session) {
     updateSelectInput(session, "select_sum_plot", choices = regimens,
                       selected = keep(input$select_sum_plot, regimens[min(2, length(regimens))]))
     updateSelectInput(session, "select_sum_plot_ref", choices = regimens, selected = regimens[1])
+  })
+  
+  # Downloads of the last run
+  export_name <- function(name, extension) {
+    paste0("MiltSim_", name, "_", format(results_info()$time, "%Y%m%d_%H%M"), ".", extension)
+  }
+  
+  output$download_all <- downloadHandler(
+    filename = function() export_name("results", "zip"),
+    content = function(file) {
+      withProgress(message = "Preparing the files", {
+        write_export_zip(combined_regimens(), results_info(), file, progress = function(label) {
+          incProgress(1 / (length(export_files) + 1), detail = label)
+        })
+      })
+    },
+    contentType = "application/zip"
+  )
+  outputOptions(output, "download_all", suspendWhenHidden = FALSE)
+  
+  lapply(names(export_files), function(name) {
+    id <- paste0("download_", name)
+    output[[id]] <- downloadHandler(
+      filename = function() export_name(name, "csv"),
+      content = function(file) write_export(name, combined_regimens(), results_info(), file),
+      contentType = "text/csv"
+    )
+    outputOptions(output, id, suspendWhenHidden = FALSE)
   })
   
   # The regimen shown in the detail tabs

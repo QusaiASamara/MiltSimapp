@@ -188,12 +188,44 @@ regimens_page <- div(
 # ---------------------------------------------------------------------------
 # 3. Results
 # ---------------------------------------------------------------------------
+download_menu <- function() {
+  item <- function(id, ...) {
+    tags$li(downloadLink(id, tagList(...), class = "dropdown-item"))
+  }
+  items <- lapply(names(export_files), function(name) {
+    item(paste0("download_", name), export_files[[name]])
+  })
+  
+  div(
+    class = "dropdown",
+    tags$button(
+      class = "btn btn-primary dropdown-toggle", type = "button",
+      `data-bs-toggle` = "dropdown", `aria-expanded` = "false",
+      icon("download"), "Download"
+    ),
+    tags$ul(
+      class = "dropdown-menu dropdown-menu-end download-menu",
+      item("download_all", tags$b("Everything (ZIP)"),
+           span(class = "download-note", "All files below, with the settings of this run")),
+      tags$li(tags$hr(class = "dropdown-divider")),
+      tags$li(h6(class = "dropdown-header", "Results (CSV)")),
+      items[1:4],
+      tags$li(h6(class = "dropdown-header", "Datasets (CSV)")),
+      items[5:7]
+    )
+  )
+}
+
 results_page <- div(
   class = "ms-page",
   page_head(
     "Results",
     "How well each regimen keeps individuals within the exposure targets.",
-    actionButton("to_setup", "Change regimens", class = "btn-light")
+    div(
+      class = "d-flex gap-2",
+      actionButton("to_setup", "Change regimens", class = "btn-light"),
+      conditionalPanel("output.results_ready", download_menu())
+    )
   ),
   conditionalPanel(
     "!output.results_ready",
