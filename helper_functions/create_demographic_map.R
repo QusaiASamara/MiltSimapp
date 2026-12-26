@@ -1,6 +1,30 @@
 
-create_demographic_map <- function() {
-  demographic_data <- fread("WHO_Data/Joint_demographic_VL_data.csv")
+# The patient-level demographic file is not distributed with the app. When it is
+# absent the map shows the study region with a note instead of failing.
+demographic_data_path <- "WHO_Data/Joint_demographic_VL_data.csv"
+
+create_demographic_map <- function(data_path = demographic_data_path) {
+  
+  if (!file.exists(data_path)) {
+    return(
+      leaflet() %>%
+        setView(lng = 30, lat = 5, zoom = 3) %>%
+        addProviderTiles(providers$CartoDB.Positron) %>%
+        addControl(
+          HTML(paste0(
+            "<div style='font-family: Arial; max-width: 320px;'>",
+            "<strong>Demographic data not available</strong><br>",
+            "The per-country visceral leishmaniasis demographic file is not ",
+            "included with this app, so the map cannot be drawn. Add ",
+            "<code>", data_path, "</code> to show it.",
+            "</div>"
+          )),
+          position = "topright"
+        )
+    )
+  }
+  
+  demographic_data <- fread(data_path)
   
   # Calculate FFM for individual records first
   demographic_data <- demographic_data %>%

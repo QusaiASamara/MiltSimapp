@@ -22,13 +22,13 @@ $PARAM @covariates
 FFM   = 25
 WT    = 25
 VL    = 1 
-PKDL  = 1
+PKDL  = 0 // VL patients; for PKDL set PKDL = 1 and VL = 0
 AGE = 70;
 HT = 70;
 SEX = 70;
 FLAG = 1;
 TSWITCH = 0 // Time after which to start calculating EOC AUC (e.g., day 58)
-ADH   = 0.95   
+ADH   = 1 // missed doses are drawn in simulate_regimen.R
 PILLS = 1
 
 
@@ -64,22 +64,16 @@ double EC90 = 10.6;
 double h0     = THETA9;
 double I50    = THETA10;
 
-std::bernoulli_distribution take_dose(ADH);
-double ADHERENCE = (EVID == 1) ? (double)take_dose(rng_eng) : 1.0;
-
-
-if(ID != last_id) {
+// Start each subject from zero. NEWIND is 0 on the first record of a run and
+// 1 on the first record of every later subject, so nothing carries over
+// between simulations or between users of a deployed app.
+if(NEWIND <= 1) {
   cumamt = 0;
-  last_id = ID;
+  time_to_ec90 = -1;
 }
 
 if(EVID == 1) {
-  cumamt += AMT * ADHERENCE;
-}
-
-if(ID != last_id_ec90) {
-  time_to_ec90 = -1;
-  last_id_ec90 = ID;
+  cumamt += AMT;
 }
 
 double CDOSE = (cumamt > 0) ? cumamt/WT : 1e-6;
@@ -93,10 +87,12 @@ double TVF    = 1          ;
 double MFPKDL = 1   ; 
 double MFVL   = 0.3 * exp(ETA2); 
 double MFW1   =  (FLAG1*VL*TVF*MFVL) + (FLAG2*TVF);
-// cdose
+// cdose. Chu et al. 2024 report a power relationship with cumulative dose;
+// the reference dose it was normalised to is in Supplement S4 and is taken as
+// 1 mg/kg here, so absolute bioavailability depends on that choice.
 double MFDOSE = pow(CDOSE,THETA7) ;
 
-F_DEPO  =  TVF * MFW1 * MFDOSE * ADHERENCE;
+F_DEPO  =  TVF * MFW1 * MFDOSE;
 
 
 double K20 = CL/V2  ;
@@ -109,16 +105,12 @@ Tmax_track_0 = 0;
 
 
 $GLOBAL
-#include <random>
 #define A1 (DEPO) 
 #define A2 (CENT) 
 #define A3 (PERI) 
 #define CONC_CENT (CENT/V2)
 static double cumamt = 0;
-static double last_id = -1;
 static double time_to_ec90 = -1;  
-static double last_id_ec90 = -1;  
-static std::mt19937 rng_eng(std::random_device{}());
 
 
 $ODE
@@ -171,4 +163,4 @@ if(TIME >= TSWITCH) {
 
 
 $CAPTURE
-A1 A2 A3 CONC_CENT T_EC90 TOEC90 AUC_inf MFW1 MFDOSE F_DEPO PILLS ADH ADHERENCE Cmax Tmax WT HT AGE FFM SEX FLAG AMT h CDOSE
+A1 A2 A3 CONC_CENT T_EC90 TOEC90 AUC_inf MFW1 MFDOSE F_DEPO PILLS ADH Cmax Tmax WT HT AGE FFM SEX FLAG AMT h CDOSE

@@ -544,6 +544,39 @@ regimen_server <- function(id) {
     output$validation_message <- renderText({
       validation_message()
     })
+    # Read the dose typed for every treatment day and weight band
+    collect_flexible_schedule <- function() {
+      
+      n_days <- as.integer(input$schedule_days)
+      
+      if (!isTRUE(is.finite(n_days)) || n_days < 1 || n_days > 365) {
+        stop("Treatment duration must be between 1 and 365 days.")
+      }
+      
+      bands <- parse_schedule_bands(input$schedule_weight_bands)
+      
+      doses <- vapply(seq_len(nrow(bands)), function(i) {
+        vapply(seq_len(n_days), function(day) {
+          value <- input[[paste0("schedule_dose_", i, "_", day)]]
+          if (is.null(value) || is.na(value)) NA_real_ else as.numeric(value)
+        }, numeric(1))
+      }, numeric(n_days))
+      
+      doses <- matrix(doses, nrow = n_days, ncol = nrow(bands))
+      
+      if (anyNA(doses)) {
+        stop("Every treatment day needs a dose in every weight band. Use 0 for a day off.")
+      }
+      if (any(doses < 0)) {
+        stop("Doses cannot be negative.")
+      }
+      if (all(doses == 0)) {
+        stop("At least one day must have a dose above 0.")
+      }
+      
+      list(days = n_days, bands = bands, doses = doses)
+    }
+    
     # Save regimen with proper custom dose handling
     observeEvent(input$save_regimen, {
       

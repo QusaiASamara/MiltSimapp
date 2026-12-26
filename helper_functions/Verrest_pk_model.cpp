@@ -14,6 +14,7 @@ THETA7        : 0.677    : COVF1_WEEK1
 THETA8        : -3.14   : COVF2_DDOS
 THETA9        : 1.84        : h0
 THETA10       : 167.28      : I50
+CD_MED        : 70          : Reference cumulative dose (mg/kg) for the F covariate
 
 $PARAM @covariates
 FFM = 40;
@@ -46,21 +47,17 @@ AUCEOC
 
 $GLOBAL
 static double cumamt = 0;
-static double last_id = -1;
 static double time_to_ec90 = -1;  
-static double last_id_ec90 = -1;  
 
 $MAIN 
 double EC90 = 10.6; 
 
-if(ID != last_id) {
+// Start each subject from zero. NEWIND is 0 on the first record of a run and
+// 1 on the first record of every later subject, so nothing carries over
+// between simulations or between users of a deployed app.
+if(NEWIND <= 1) {
   cumamt = 0;
-  last_id = ID;
-}
-
-if(ID != last_id_ec90) {
   time_to_ec90 = -1;
-  last_id_ec90 = ID;
 }
 
 
@@ -83,8 +80,13 @@ if(TIME <= 168) {
   COVF1 = 1;
 }
 
-if(DDOS_calc >= 70) {
-  double COVF2 = pow(DDOS_calc/70, THETA8);
+// Verrest et al. 2023: applied once a cumulative dose of 60 mg/kg is reached.
+// CD_MED is the population median cumulative dose the covariate was
+// normalised to; confirm it against the NONMEM control stream. F is never
+// above its population value, so the factor is capped at 1.
+if(DDOS_calc >= 60) {
+  double COVF2 = pow(DDOS_calc/CD_MED, THETA8);
+  if(COVF2 > 1) COVF2 = 1;
 } else {
   COVF2 = 1;
 }

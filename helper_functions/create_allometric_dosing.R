@@ -109,15 +109,10 @@ create_allom_dataset <- function(data, model, weight, seed, use_loading_dose = F
     dplyr::select(ID, TIME, EVID, CMT, II, ADDL, AMT, PILLS, ADH, AGE, SEX, HT, WT, FFM) %>% 
     arrange(ID, TIME)
   
-  set.seed(seed) 
-  
-  allometric_ffm_model <- model %>% 
-    data_set(NM_Allo) %>%
-    carry.out(a.u.g) %>%
-    obsaug %>%
-    param(TSWITCH= (treatment_duration + TSWITCH_val)*24)%>%
-    mrgsim(delta = delta, end = end * 24)%>%
-    as.data.frame()
+  allometric_ffm_model <- simulate_regimen(
+    model, NM_Allo, seed = seed, end = end * 24, delta = delta,
+    tswitch = (treatment_duration + TSWITCH_val) * 24
+  )
   
    # allom_FFM_pk <- allometric_ffm_model %>%
   #   group_by(TIME) %>%

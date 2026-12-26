@@ -171,15 +171,9 @@ create_costum_allometric_WB_dosing <- function(data, model, custom_doses, weight
     dplyr::select(ID, TIME, EVID, CMT, II, ADDL, AMT, PILLS, ADH, AGE, SEX, HT, WT, FFM, FLAG) %>% 
     arrange(ID, TIME)
   
-  set.seed(seed)
-  
-  Allometric_WB_custom_model <- model %>% 
-    data_set(All_WB_data) %>%
-    carry.out(a.u.g) %>%
-    obsaug %>%
-    # param(TSWITCH= (treatment_duration + TSWITCH_val)*24)%>%
-    mrgsim(delta = delta, end = end * 24) %>%
-    as.data.frame()
+  Allometric_WB_custom_model <- simulate_regimen(
+    model, All_WB_data, seed = seed, end = end * 24, delta = delta
+  )
   
   #allom_WB_pk <- Allometric_WB_custom_model %>%
    # group_by(TIME) %>%

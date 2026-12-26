@@ -51,6 +51,7 @@ if(TIME <= 168) {
   COVF1 = 1;
 }
 
+// Verrest et al. 2023: applied once a cumulative dose of 60 mg/kg is reached
 if(DDOS >= 60) {
   double COVF2 = pow(DDOS/70, THETA8);
 } else {
