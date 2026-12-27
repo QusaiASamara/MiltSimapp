@@ -8,15 +8,10 @@ create_allometric_WB_dosing <- function(data, model, weight, seed, use_loading_d
                                         weight_bands = NULL,
                                         TSWITCH_val,
                                         upper,lower,
-                                        end,delta,mode, Utility_score_mode, dosage) {
+                                        end,delta,mode, adherence = FALSE, dose_strength = NA) {
   
   
   id_count <- data$ID
-  ##Adherence
-  
-  THETA0 <- 3.5293918      # baseline adherence
-  THETA1 <- -0.3368967   # pill burden effect
-  
   # If loading dose is enabled, create both loading and maintenance doses
   if (use_loading_dose && !is.null(load_freq) && !is.null(load_interval)) {
     loading_dose_addl <- load_freq - 1
@@ -111,13 +106,8 @@ create_allometric_WB_dosing <- function(data, model, weight, seed, use_loading_d
   }
   All_WB_data <- All_WB_data %>%
     mutate(
-      PILLS = ceiling(calculate_pillcount(AMT, dosage)),
-      LOGIT_ADH = THETA0 + THETA1 * PILLS,
-      ADH = if (Utility_score_mode == "dosage_form") {
-        exp(LOGIT_ADH) / (1 + exp(LOGIT_ADH))
-      } else {
-        rep(1, length(LOGIT_ADH))
-      }
+      PILLS = adherence_pills(AMT, adherence, dose_strength),
+      ADH = adherence_probability(PILLS, adherence)
     ) %>%
     ungroup() %>%
     dplyr::select(ID, TIME, EVID, CMT, II, ADDL, AMT, PILLS, ADH, AGE, SEX, HT, WT, FFM) %>% 

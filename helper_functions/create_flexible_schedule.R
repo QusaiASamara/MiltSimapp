@@ -4,7 +4,8 @@
 # module: $days, $bands (label/lower/upper) and $doses, a days x bands matrix of
 # daily doses in mg. Subjects whose weight falls outside every band are dropped.
 create_flexible_schedule <- function(data, model, custom_schedule, weight, seed,
-                                     TSWITCH_val, upper, lower, end, delta, mode) {
+                                     TSWITCH_val, upper, lower, end, delta, mode,
+                                     adherence = FALSE, dose_strength = NA) {
   
   if (is.null(custom_schedule) || is.null(custom_schedule$doses)) {
     stop("No flexible schedule found. Please define the schedule in the regimen.")
@@ -40,8 +41,8 @@ create_flexible_schedule <- function(data, model, custom_schedule, weight, seed,
       II = 0,
       ADDL = 0,
       AMT = DOSE,
-      PILLS = ceiling(calculate_pillcount(AMT, NULL)),
-      ADH = 1
+      PILLS = adherence_pills(AMT, adherence, dose_strength),
+      ADH = adherence_probability(PILLS, adherence)
     ) %>%
     dplyr::select(ID, TIME, EVID, CMT, II, ADDL, AMT, PILLS, ADH,
                   AGE, SEX, HT, WT, FFM) %>%
