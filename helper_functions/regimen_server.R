@@ -43,7 +43,6 @@ regimen_server <- function(id) {
                                   "Flexible day-by-day schedule" = "Custom_schedule")),
           selectInput(ns("optimization_mode"), "Analysis type", width = "100%", selectize = FALSE,
                       choices = c("Regular comparison" = "regular",
-                                  "Dosage-form optimization" = "dosage_form",
                                   "Treatment shortening" = "treatment_shortening"),
                       selected = if (length(regimens()) > 0) regimens()[[1]]$optimization_mode else "regular")
         ),
@@ -52,13 +51,6 @@ regimen_server <- function(id) {
         strategy_help("Conventional", "2.5 mg/kg per day below 30 kg, 100 mg from 30 kg and 150 mg from 45 kg."),
         strategy_help("costum_allometric_WB", "Enter candidate doses for each weight band. MiltSim picks the dose with the fewest target violations."),
         strategy_help("Custom_schedule", "Enter the dose for every treatment day and weight band."),
-        
-        conditionalPanel(
-          condition = sprintf("input['%s'] == 'dosage_form'", ns("optimization_mode")),
-          class = "mt-3",
-          numericInput(ns("custom_dose_strength"), "Proposed tablet strength (mg)", value = NULL, min = 1),
-          helpText("Strength of the scored dosage form. Leave empty for a reference that uses the current 50 mg and 10 mg capsules.")
-        ),
         
         conditionalPanel(
           condition = is_custom("costum_allometric_WB"),
@@ -116,6 +108,17 @@ regimen_server <- function(id) {
             uiOutput(ns("loading_dose_ui")),
             uiOutput(ns("weight_bands_ui")),
             actionButton(ns("add_weight_band"), "Set the loading dose by weight band", class = "btn-light btn-sm")
+          )
+        ),
+        
+        div(
+          class = "form-section",
+          h3("Adherence"),
+          bslib::input_switch(ns("include_adherence"), "Let pill burden cause missed doses", value = FALSE),
+          conditionalPanel(
+            condition = sprintf("input['%s'] == true", ns("include_adherence")),
+            numericInput(ns("custom_dose_strength"), "Proposed tablet strength (mg)", value = NULL, min = 1),
+            helpText("The more tablets a dose needs, the more likely it is to be missed. Leave the strength empty to count tablets with the 50 mg and 10 mg strengths available today.")
           )
         ),
         
@@ -594,6 +597,7 @@ regimen_server <- function(id) {
         id = regimen_id,
         name = regimen_name,
         optimization_mode = input$optimization_mode,
+        include_adherence = isTRUE(input$include_adherence),
         custom_dose_strength = input$custom_dose_strength,
         strategy = input$dosing_strategy,
         loading_dose = if (include_loading) {
@@ -638,6 +642,7 @@ regimen_server <- function(id) {
           id = paste0("example_", strategy),
           name = name,
           optimization_mode = "regular",
+          include_adherence = FALSE,
           custom_dose_strength = NULL,
           strategy = strategy,
           loading_dose = NULL,
@@ -694,9 +699,7 @@ regimen_server <- function(id) {
                    regimen$custom_doses$num_flags, " candidate doses each")
           },
           if (regimen$optimization_mode != "regular") mode_labels[[regimen$optimization_mode]],
-          if (regimen$optimization_mode == "dosage_form" && isTRUE(regimen$custom_dose_strength > 0)) {
-            paste(regimen$custom_dose_strength, "mg tablets")
-          }
+          if (isTRUE(regimen$include_adherence)) describe_adherence(regimen)
         )
         
         div(

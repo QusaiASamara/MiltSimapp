@@ -82,9 +82,18 @@ strategy_labels <- c(
 
 mode_labels <- c(
   "regular" = "Regular comparison",
-  "dosage_form" = "Dosage-form optimization",
   "treatment_shortening" = "Treatment shortening"
 )
+
+# "Missed doses from pill burden, 30 mg tablets"
+describe_adherence <- function(regimen) {
+  tablets <- if (isTRUE(regimen$custom_dose_strength > 0)) {
+    paste(regimen$custom_dose_strength, "mg tablets")
+  } else {
+    "50 mg and 10 mg tablets"
+  }
+  paste0("Missed doses from pill burden, ", tablets)
+}
 
 # "28 doses every 24 h (28 days)"
 describe_schedule <- function(frequency, interval) {

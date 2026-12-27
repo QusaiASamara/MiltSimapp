@@ -184,7 +184,8 @@ export_readme <- function(info, skipped = character()) {
       if (!is.null(loading)) {
         paste0("loading ", describe_schedule(loading$frequency, loading$interval), ", then ")
       },
-      describe_schedule(regimen$maintenance_dose$frequency, regimen$maintenance_dose$interval)
+      describe_schedule(regimen$maintenance_dose$frequency, regimen$maintenance_dose$interval),
+      if (isTRUE(regimen$include_adherence)) paste0(". ", describe_adherence(regimen))
     )
   }, character(1))
   on_off <- function(x) if (isTRUE(x)) "on" else "off"

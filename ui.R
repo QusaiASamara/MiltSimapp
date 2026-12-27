@@ -306,7 +306,7 @@ guide_page <- div(
       tags$a(href = "#guide-strategies", "4. Dosing strategies"),
       tags$a(href = "#guide-targets", "5. Exposure targets"),
       tags$a(href = "#guide-selection", "6. Dose selection"),
-      tags$a(href = "#guide-dosage-form", "7. Dosage form and pill burden"),
+      tags$a(href = "#guide-adherence", "7. Adherence and pill burden"),
       tags$a(href = "#guide-interpret", "8. Run and interpret"),
       tags$a(href = "#guide-references", "References")
     ),

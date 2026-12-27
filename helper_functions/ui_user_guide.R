@@ -124,7 +124,7 @@ user_guide_ui <- function() {
         class = "guide-section", id = "guide-regimens",
         h3("3. Build the reference regimen and comparator regimens"),
         p(
-          "Select ", tags$strong("Add regimen"), " and define the regimen name, analysis type, dosing strategy, maintenance schedule and, when relevant, loading dose. The first regimen you save becomes the reference, and you can change it later with Set as reference."
+          "Select ", tags$strong("Add regimen"), " and define the regimen name, analysis type, dosing strategy, treatment schedule and, when relevant, a loading dose and missed doses from pill burden. The first regimen you save becomes the reference, and you can change it later with Set as reference."
         ),
         fluidRow(
           column(
@@ -139,10 +139,10 @@ user_guide_ui <- function() {
             4,
             div(
               class = "guide-step",
-              h5("Dosage-form optimization"),
-              p(
-                "Enter the proposed ", tags$strong("scorable dosage-form strength (mg)"), ". For a candidate formulation, enter the proposed strength (for example, 30 mg). For the Allometric FFM-based reference regimen, leave the field empty (NA)."
-              )
+              h5("Missed doses"),
+                p(
+                  "Switch on ", tags$strong("Let pill burden cause missed doses"), " to include adherence with either analysis type. For a candidate formulation, enter the proposed ", tags$strong("tablet strength (mg)"), ", for example 30 mg. Leave it empty to count tablets with the 50 mg and 10 mg strengths available today. With the switch off, every scheduled dose is taken."
+                )
             )
           ),
           column(
@@ -314,10 +314,10 @@ user_guide_ui <- function() {
       ),
 
       div(
-        class = "guide-section", id = "guide-dosage-form",
-        h3("7. Dosage-form optimization and pill burden"),
+        class = "guide-section", id = "guide-adherence",
+        h3("7. Adherence and pill burden"),
         p(
-          "For a proposed scored single-strength formulation S (mg), the number of units required for a daily dose D is D/S. For the FFM-based reference formulation, MiltSim treats the currently available 50 mg and 10 mg strengths as the comparator."
+          "The adherence component turns pill burden into missed doses. For a proposed scored single-strength formulation S (mg), the number of units required for a daily dose D is D/S. When no strength is given, MiltSim counts units with the 50 mg and 10 mg strengths available today, which is also what the reference simulation uses."
         ),
         div(
           class = "guide-equation",
@@ -327,9 +327,9 @@ user_guide_ui <- function() {
           class = "guide-equation",
           HTML("Reference units/day: N<sub>reference</sub> = floor(D/50) + (D mod 50)/10")
         ),
-        tags$h4("Adherence-adjusted methodology used in the manuscript", class = "mt-4"),
+        tags$h4("How missed doses are simulated", class = "mt-4"),
         p(
-          "The manuscript and Supplementary Results S3 additionally evaluate dosage-form strength by propagating pill burden through an adherence model. The probability that individual i takes a scheduled dose is modeled with an inverse-logistic relationship:"
+          "This is the adherence analysis of the manuscript and Supplementary Results S3. The probability that individual i takes a scheduled dose is modeled with an inverse-logistic relationship:"
         ),
         div(
           class = "guide-equation",
@@ -344,7 +344,7 @@ user_guide_ui <- function() {
           HTML("DoseTaken<sub>i,t</sub> ~ Bernoulli[P(ADH<sub>i</sub>)] &isin; {0,1}")
         ),
         p(
-          "A value of 1 denotes a taken scheduled dose and 0 a missed dose. Missed doses are removed from the simulated dosing history, the PopPK model is rerun, and AUC0-EOT and T>EC90 are recalculated. The same target-violation framework is then applied to the adherence-adjusted exposure. This is the adherence analysis described in the manuscript/supplementary material."
+          "A value of 1 denotes a taken scheduled dose and 0 a missed dose. Missed doses are drawn for each individual from the seed of the run, so a run can be repeated, and they are removed from the simulated dosing history before the PopPK model is run. AUC0-EOT and T>EC90 are then calculated from the adherence-adjusted exposure and go through the same target-violation framework."
         )
       ),
 
@@ -354,7 +354,7 @@ user_guide_ui <- function() {
         tags$ol(
           tags$li("Confirm that the intended population has been loaded and that the desired PK model and variability settings are active."),
           tags$li("Confirm that the intended regimen is marked as the reference and that its treatment duration and dose schedule are correct."),
-          tags$li("Add comparator regimen(s), including any custom weight bands, candidate doses, loading dose, or scored dosage-form strength."),
+          tags$li("Add comparator regimen(s), including any custom weight bands, candidate doses, loading dose, or missed doses and proposed tablet strength."),
           tags$li("Leave custom exposure limits disabled to derive the 95th-percentile AUC and 5th-percentile T>EC90 targets from the reference, or enter prespecified limits if required."),
           tags$li("Select ", tags$strong("Run simulation"), ". The Results page opens when the run is complete."),
           tags$li("Review target attainment, weight-stratified exposure, PK profiles, proposed doses, and PK summary statistics. A regimen should not be selected solely from a population-level score if an individual weight band shows clinically important under- or overexposure."),
