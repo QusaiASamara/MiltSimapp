@@ -43,7 +43,7 @@ export_target_attainment_by_weight <- function(data_frames, info) {
   data <- attainment_by_weight(data_frames)
   data.frame(
     regimen = data$regimen,
-    weight_kg = ifelse(data$weight_label == "below 6 kg", "<6", data$weight),
+    weight_kg = data$weight_group,
     dose_mg = data$dose,
     t_above_ec90_within_target_pct = data$tec90,
     auc_within_target_pct = data$auc
@@ -213,7 +213,7 @@ export_readme <- function(info, skipped = character()) {
     "",
     "FILES",
     "target_attainment.csv: share of individuals within each target, per regimen.",
-    "target_attainment_by_weight.csv: the same per weight in kg.",
+    "target_attainment_by_weight.csv: the same per weight in kg. Individuals below 6 kg, from 60 to 69 kg and from 70 kg are pooled.",
     "pk_statistics.csv: median and percentiles of the exposure parameters. Children are under 12 years, adults 12 years and older.",
     "doses_by_weight_band.csv: dose per weight band, for regimens based on weight bands. For a flexible schedule this is the highest daily dose.",
     "individual_exposure.csv: exposure of every simulated individual, one row per regimen.",
