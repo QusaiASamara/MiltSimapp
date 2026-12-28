@@ -1,58 +1,78 @@
-# MiltSim  
-**Miltefosine Dose Optimization and Population Analysis**  
+# MiltSim
 
-## Overview  
-Miltsim is a Shiny application designed to optimize Miltefosine dosing and perform population-level pharmacokinetic and pharmacodynamic (PK/PD) analyses. The interactive interface allows users to:  
+**Miltefosine dose optimization and population PK analysis**
 
-- Enter patient-specific data  
-- Visualize dose-response relationships  
-- Simulate various dosing regimens  
-- Analyze population-level PK/PD data to identify trends and improve treatment strategies  
+MiltSim is an R Shiny application for model-informed dose optimization of
+miltefosine in visceral leishmaniasis (VL). It simulates miltefosine exposure in
+virtual patient populations under alternative dosing regimens and scores each
+regimen against exposure targets, with particular attention to children.
 
-## Features  
+## Features
 
-- **Patient Data Input**: Enter key patient details such as age, weight, and height.  
-- **Dose-Response Visualization**: Generate interactive plots to observe how different doses impact patient outcomes.  
-- **Dosing Simulations**: Test and compare various dosing regimens to determine the most effective treatment for different patient groups.  
-- **Population Analysis**: Examine aggregated PK/PD data to optimize dosing strategies at a broader level.  
+The interface is a three-step workflow: **Population → Model and regimens → Results**.
 
-## Getting Started  
+- **Virtual populations.** WHO growth-standard children, Eastern African VL
+  populations (children, all ages, female), or a covariate file of your own.
+- **Population PK models.** Verrest et al. 2023 (VL) and Chu et al. 2024
+  (VL and PKDL), both implemented in mrgsolve, or your own model, uploaded
+  directly or converted from a NONMEM control stream.
+- **Dosing strategies.** Conventional mg/kg, allometric fat-free-mass,
+  weight-band, and customised weight-band dosing, with optional loading doses,
+  treatment shortening, and a free-form daily schedule.
+- **Adherence.** An optional component that derives tablet count from the dose
+  and a tablet strength, and draws missed doses from a pill-burden–adherence
+  relationship.
+- **Target attainment.** Cumulative AUC and time above EC90 against limits taken
+  from a reference regimen, or limits you set, summarised overall and by weight.
+- **Relapse hazard.** A relative hazard surrogate derived from T>EC90
+  (Dorlo et al. 2017, monotherapy PD model).
+- **Downloads.** Result tables and simulated datasets as CSV, or the whole run
+  as a ZIP with the settings used.
 
-Follow these steps to run the Shiny application:  
+## Requirements
 
-1. Install **R** and the **Shiny** package if not already installed.  
-2. Clone this repository to your local machine:  
+- R 4.1 or later
+- A C++ toolchain, which mrgsolve needs to compile models
+  (Rtools on Windows, Xcode command line tools on macOS, `build-essential` on Linux)
 
-   ```sh  
-   git clone https://github.com/QusaiASamara/Miltsimapp.git  
-   cd Miltsim  
-   ```  
-3. Open the R project file in RStudio.  
-4. Install required dependencies (see below).  
-5. Launch the Shiny application using the following command in the R console:  
+## Running the app
 
-   ```r  
-   shiny::runApp('path/to/shiny/app')  
-   ```  
+```sh
+git clone https://github.com/QusaiASamara/MiltSimapp.git
+cd MiltSimapp
+```
 
-   *(Replace `'path/to/shiny/app'` with the actual directory path of the application.)*  
+Then, from R in that directory:
 
-## Dependencies  
+```r
+shiny::runApp()
+```
 
-The required R packages are listed in the [`global.R`](https://github.com/QusaiASamara/Miltsim/blob/main/global.R) file. Install them before running the application:  
+`global.R` loads the packages the app needs and installs any that are missing:
+shiny, shinyjs, shinyWidgets, shinycssloaders, shinyAce, bslib, ggplot2, plotly,
+dplyr, tidyr, stringr, magrittr, data.table, plyr, mrgsolve, DT, gt, kableExtra,
+leaflet, htmltools, cowplot, fontawesome, conflicted, zip, devtools, and
+nonmem2mrgsolve from GitHub.
 
-```r  
-install.packages(c("shiny", "ggplot2", "dplyr", "tidyr", "shinyWidgets", "DT"))  
-```  
+## Citation
 
-*(Modify the package list as needed based on `global.R`.)*  
+If you use MiltSim in your research, please cite the archived release:
 
-## Contributing  
+> Samara, Q. MiltSimApp: A Shiny application for miltefosine dose optimization.
+> Zenodo. https://doi.org/10.5281/zenodo.24486732
 
-We welcome contributions! To contribute:  
+## Models and references
 
-1. Fork this repository.  
-2. Create a new branch for your changes.  
-3. Submit a pull request with a clear description of your improvements.  
+- Verrest L, et al. *J Antimicrob Chemother* 2023;78:2702.
+- Chu W-Y, et al. *J Infect Dis* 2024;230:e1375.
+- Dorlo TPC, et al. *Clin Infect Dis* 2017 (relapse hazard and miltefosine exposure).
+- Mazariegos Herrera A, et al. *J Antimicrob Chemother* 2026;81:dkag014.
 
-For any questions, feel free to open an issue.  
+## Contributing
+
+Issues and pull requests are welcome. Please describe what a change does to the
+simulation results, if anything.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

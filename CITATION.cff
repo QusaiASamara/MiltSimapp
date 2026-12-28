@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "MiltSim: a Shiny application for miltefosine dose optimization"
+message: "If you use this software, please cite it as below."
+type: software
+authors:
+  - family-names: Samara
+    given-names: Qusai
+repository-code: "https://github.com/QusaiASamara/MiltSimapp"
+license: MIT
+abstract: >-
+  An R Shiny application for model-informed dose optimization of miltefosine in
+  visceral leishmaniasis. It simulates exposure in virtual patient populations
+  under alternative dosing regimens using published population pharmacokinetic
+  models, and scores each regimen against AUC and time-above-EC90 targets.
+keywords:
+  - pharmacometrics
+  - pharmacokinetics
+  - miltefosine
+  - visceral leishmaniasis
+  - dose optimization
+  - mrgsolve
+  - R Shiny
