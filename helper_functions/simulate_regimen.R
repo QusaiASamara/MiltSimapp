@@ -30,7 +30,7 @@ simulate_regimen <- function(model, data, seed, end, delta, tswitch = NULL) {
     data_set(dose_data) %>%
     carry_out(a.u.g, EVID, PRESCRIBED, ADDL_DOSE) %>%
     obsaug() %>%
-    mrgsim(delta = delta, end = end) %>%
+    mrgsim(delta = delta, end = end, maxsteps = 100000) %>%
     as.data.frame()
   
   if (drop_missed_doses) {
