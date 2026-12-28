@@ -17,128 +17,138 @@ regimen_server <- function(id) {
     custom_doses <- reactiveVal(list())
     
     observeEvent(input$add_regimen, {
+      validation_message("")
+      weight_bands_load(list())
+      is_custom <- function(value, equal = "==") {
+        sprintf("input['%s'] %s '%s'", ns("dosing_strategy"), equal, value)
+      }
+      strategy_help <- function(value, text) {
+        conditionalPanel(condition = is_custom(value), helpText(text))
+      }
+      
       showModal(modalDialog(
-        title = "Build Dosing Regimen",
+        title = if (length(regimens()) == 0) "Add the reference regimen" else "Add a regimen to compare",
         size = "l",
-        easyClose = TRUE,
-
+        easyClose = FALSE,
+        
+        textInput(ns("regimen_name"), "Name", "", width = "100%",
+                  placeholder = "For example, FFM 28 days"),
         div(
-          class = "alert alert-info",
-          tags$strong("Reference regimen first: "),
-          "when comparing regimens, save the intended reference regimen before adding comparator regimens. Default exposure limits and comparison calculations are derived from that reference."
+          class = "two-cols",
+          selectInput(ns("dosing_strategy"), "Dosing strategy", width = "100%", selectize = FALSE,
+                      choices = c("Allometric, fat-free mass (FFM)" = "Allometric_FFM",
+                                  "Allometric, standard weight bands" = "Allometric_WB",
+                                  "Conventional, mg/kg" = "Conventional",
+                                  "Customised weight bands" = "costum_allometric_WB",
+                                  "Flexible day-by-day schedule" = "Custom_schedule")),
+          selectInput(ns("optimization_mode"), "Analysis type", width = "100%", selectize = FALSE,
+                      choices = c("Regular comparison" = "regular",
+                                  "Treatment shortening" = "treatment_shortening"),
+                      selected = if (length(regimens()) > 0) regimens()[[1]]$optimization_mode else "regular")
         ),
-
-        selectInput(ns("optimization_mode"),
-                    "Select Optimization Mode",
-                    choices = c("Regular Mode" = "regular",
-                                "Treatment Shortening" = "treatment_shortening"),
-                    selected = "regular",
-                    selectize = FALSE),
-        
-        materialSwitch(ns("include_adherence"),
-                       "Include an Adherence Component",
-                       value = FALSE,
-                       status = "primary"),
+        strategy_help("Allometric_FFM", "Dose from sex, weight and height through fat-free mass. This is the recommended reference."),
+        strategy_help("Allometric_WB", "One daily dose per weight band, from Mazariegos Herrera et al. 2026."),
+        strategy_help("Conventional", "2.5 mg/kg per day below 30 kg, 100 mg from 30 kg and 150 mg from 45 kg."),
+        strategy_help("costum_allometric_WB", "Enter candidate doses for each weight band. MiltSim picks the dose with the fewest target violations."),
+        strategy_help("Custom_schedule", "Enter the dose for every treatment day and weight band."),
         
         conditionalPanel(
-          condition = sprintf("input['%s'] == true", ns("include_adherence")),
-          numericInput(ns("custom_dose_strength"),
-                       "Proposed Tablet Strength (mg)",
-                       value = NULL,
-                       min = 1),
-          helpText("The number of tablets per dose sets the probability that each scheduled dose is taken. Leave the strength empty to count tablets with the 50 mg and 10 mg strengths that are available today."),
+          condition = is_custom("costum_allometric_WB"),
+          class = "form-section",
+          h3("Weight bands and candidate doses"),
+          div(
+            class = "two-cols",
+            numericInput(ns("num_flags"), "Candidate doses per band", value = 3, min = 1),
+            textInput(ns("custom_weight_bands"), "Weight bands (kg)", width = "100%",
+                      placeholder = "0-6, 6-10, 10-15")
+          ),
+          helpText("Leave the weight bands empty to use the standard ones. Doses are in mg."),
+          uiOutput(ns("custom_dose_inputs"), class = "mt-3")
         ),
         
-        textInput(ns("regimen_name"), "Regimen Name", ""),
-        selectInput(ns("dosing_strategy"), "Dosing Strategy",
-                    choices = c("Allometric FFM-based" = "Allometric_FFM",
-                                "Allometric WB-based" = "Allometric_WB",
-                                "Conventional (mg/kg)" = "Conventional",
-                                "Customized WB-based" = "costum_allometric_WB",
-                                "Custom Flexible Schedule" = "Custom_schedule")),
-        
-        # Custom Allometric WB Dose Input Section
         conditionalPanel(
-          condition = sprintf("input['%s'] == 'costum_allometric_WB'", ns("dosing_strategy")),
-          numericInput(ns("num_flags"), "Number of Doses per Weight Band", value = 3, min = 1),
-          textInput(ns("custom_weight_bands"), 
-                    "Enter custom weight bands (comma-separated):", 
-                    placeholder = "e.g., 0-5.9 kg, 6-9.9 kg, 10-14.9 kg"),
-          uiOutput(ns("custom_dose_inputs"))
-        ),
-        conditionalPanel(
-          condition = sprintf(
-            "input['%s'] == 'Custom_schedule'",
-            ns("dosing_strategy")
+          condition = is_custom("Custom_schedule"),
+          class = "form-section",
+          h3("Schedule"),
+          div(
+            class = "two-cols",
+            numericInput(ns("schedule_days"), "Treatment duration (days)",
+                         value = 28, min = 1, max = 365, step = 1),
+            textInput(ns("schedule_weight_bands"), "Weight bands (kg)", width = "100%",
+                      value = "6-10, 10-15, 15-20", placeholder = "0-6, 6-10, 10-15")
           ),
-          
-          h4("Flexible Dosing Schedule"),
-          
-          numericInput(
-            ns("schedule_days"),
-            "Treatment duration (days)",
-            value = 28,
-            min = 1,
-            max = 365,
-            step = 1
+          div(
+            class = "d-flex justify-content-between align-items-center gap-3 mb-2",
+            helpText("Doses are in mg. A band includes its lower limit and excludes its upper limit."),
+            actionButton(ns("fill_schedule"), "Copy day 1 to all days", class = "btn-light btn-sm text-nowrap")
           ),
-          
-          textInput(
-            ns("schedule_weight_bands"),
-            "Weight bands (kg, comma-separated)",
-            value = "6-10, 10-15, 15-20",
-            placeholder = "e.g. 0-6, 6-10, 10-15, 15-20"
-          ),
-          
-          helpText(
-            "Each band includes its lower limit and excludes its upper limit. ",
-            "Enter doses in mg."
-          ),
-          
           uiOutput(ns("flexible_schedule_ui"))
         ),
         
-        materialSwitch(ns("include_loading"), "Include a Loading Dose", value = FALSE),
-        
-        # Loading Dose Section (same as before)
         conditionalPanel(
-          condition = sprintf("input['%s'] == true", ns("include_loading")),
+          condition = is_custom("Custom_schedule", "!="),
           div(
-            h4("Loading Dose"),
-            fluidRow(
-              column(4, numericInput(ns("load_freq"), "Frequency (number of doses)", value = NA, min = 0)),
-              column(4, numericInput(ns("load_interval"), "Time interval between doses (hr)", value = NA, min = 0))
+            class = "form-section",
+            h3("Treatment schedule"),
+            div(
+              class = "two-cols",
+              numericInput(ns("maint_freq"), "Number of doses", value = 28, min = 1),
+              numericInput(ns("maint_interval"), "Hours between doses", value = 24, min = 1)
+            ),
+            bslib::input_switch(ns("include_loading"), "Start with a loading dose", value = FALSE)
+          ),
+          conditionalPanel(
+            condition = sprintf("input['%s'] == true", ns("include_loading")),
+            helpText("The loading doses are given first, followed by the treatment schedule above."),
+            div(
+              class = "two-cols mt-2",
+              numericInput(ns("load_freq"), "Number of loading doses", value = NA, min = 1),
+              numericInput(ns("load_interval"), "Hours between loading doses", value = 24, min = 1)
             ),
             uiOutput(ns("loading_dose_ui")),
-            hr(),
             uiOutput(ns("weight_bands_ui")),
-            actionButton(ns("add_weight_band"), "Add a new Weight Band", class = "btn btn-outline-primary mt-2")
+            actionButton(ns("add_weight_band"), "Set the loading dose by weight band", class = "btn-light btn-sm")
           )
         ),
         
-        # Maintenance Dose UI
         div(
-          h4("Maintenance Dose"),
-          fluidRow(
-            column(4, numericInput(ns("maint_freq"), "Frequency (number of doses)", value = NA, min = 0)),
-            column(4, numericInput(ns("maint_interval"), "Time interval between doses (hr)", value = NA, min = 0))
+          class = "form-section",
+          h3("Adherence"),
+          bslib::input_switch(ns("include_adherence"), "Let pill burden cause missed doses", value = FALSE),
+          conditionalPanel(
+            condition = sprintf("input['%s'] == true", ns("include_adherence")),
+            numericInput(ns("custom_dose_strength"), "Proposed tablet strength (mg)", value = NULL, min = 1),
+            helpText("The more tablets a dose needs, the more likely it is to be missed. Leave the strength empty to count tablets with the 50 mg and 10 mg strengths available today.")
           )
         ),
-        div(
-          style = "color: red; margin-top: 10px; text-align: center;",
-          textOutput(ns("validation_message"))
-        ),
+        
+        div(class = "form-error", role = "alert",
+            textOutput(ns("validation_message"), inline = TRUE)),
         footer = tagList(
           modalButton("Cancel"),
-          actionButton(ns("save_regimen"), "Save Regimen", class = "btn btn-primary")
+          actionButton(ns("save_regimen"), "Save regimen", class = "btn-primary")
         )
       ))
+    })
+    
+    # Copy the doses of the first day to the rest of the schedule
+    observeEvent(input$fill_schedule, {
+      bands <- tryCatch(parse_schedule_bands(input$schedule_weight_bands), error = function(e) NULL)
+      n_days <- as.integer(input$schedule_days)
+      shiny::req(bands, is.finite(n_days), n_days >= 1, n_days <= 365)
+      
+      for (i in seq_len(nrow(bands))) {
+        first_dose <- input[[paste0("schedule_dose_", i, "_1")]]
+        for (day in seq_len(n_days)[-1]) {
+          updateNumericInput(session, paste0("schedule_dose_", i, "_", day), value = first_dose)
+        }
+      }
     })
     
     
     output$loading_dose_ui <- renderUI({
       if (length(weight_bands_load()) == 0) {
-        numericInput(ns("loading_dose"), "Fixed Loading Dose across all weights (mg)", value = NA, min = 0)
+        numericInput(ns("loading_dose"), "Loading dose for all weights (mg)", value = NA, min = 0)
       } else {
         NULL  # Hide the input when weight bands exist
       }
@@ -152,30 +162,39 @@ regimen_server <- function(id) {
         lapply(seq_along(weight_bands_load()), function(i) {  
           band <- weight_bands_load()[[i]] 
           fluidRow(
-            column(3, numericInput(ns(paste0("band_min_", i)), "Min Weight (kg)", value = band$min, min = 0)),
-            column(3, numericInput(ns(paste0("band_max_", i)), "Max Weight (kg)", value = band$max, min = 0)),
+            class = "align-items-end",
+            column(3, numericInput(ns(paste0("band_min_", i)), "From (kg)", value = band$min, min = 0)),
+            column(3, numericInput(ns(paste0("band_max_", i)), "Up to (kg)", value = band$max, min = 0)),
             column(3, numericInput(ns(paste0("band_dose_", i)), "Dose (mg)", value = band$dose, min = 0)),
-            column(3, actionButton(ns(paste0("remove_band_", i)), "Remove", class = "btn btn-outline-danger btn-sm"))
+            column(3, tags$button(
+              type = "button", class = "btn btn-quiet is-delete mb-3", "Remove",
+              onclick = sprintf("Shiny.setInputValue('%s', %d, {priority: 'event'})",
+                                ns("remove_band"), i)
+            ))
           )
         })
       )
     })
     
-    # Add a new weight band
+    # The loading dose bands with the values typed so far
+    typed_weight_bands <- function() {
+      lapply(seq_along(weight_bands_load()), function(i) {
+        typed <- function(field) {
+          value <- input[[paste0("band_", field, "_", i)]]
+          if (is.null(value)) NA else value
+        }
+        list(min = typed("min"), max = typed("max"), dose = typed("dose"))
+      })
+    }
+    
+    # Add a new weight band, keeping the values already typed
     observeEvent(input$add_weight_band, {
-      current_bands <- weight_bands_load()
-      weight_bands_load(c(current_bands, list(list(min = NA, max = NA, dose = NA)))) 
+      weight_bands_load(c(typed_weight_bands(), list(list(min = NA, max = NA, dose = NA))))
     })
     
-    
-    
     # Remove a weight band
-    observe({
-      lapply(seq_along(weight_bands_load()), function(i) {
-        observeEvent(input[[paste0("remove_band_", i)]], {
-          weight_bands_load(weight_bands_load()[-i])         
-        }, ignoreInit = TRUE, once = TRUE)
-      })
+    observeEvent(input$remove_band, {
+      weight_bands_load(typed_weight_bands()[-input$remove_band])
     })
     
     
@@ -265,119 +284,45 @@ regimen_server <- function(id) {
           "25-30 kg", "30-45 kg", "45-100 kg")
       }
       
-      # Determine the total width needed
-      # Width for each column (in pixels)
-      col_width <- 120
-      weight_band_width <- 120
-      # Total width needed in pixels
-      total_width <- weight_band_width + (col_width * (input$num_flags + 2))
+      default_values <- list(
+        c(20, 30, 40),  # 0-6 kg
+        c(20, 30, 40),  # 6-10 kg
+        c(40, 50, 60),  # 10-15 kg
+        c(50, 60, 70),  # 15-20 kg
+        c(60, 70, 80),  # 20-25 kg
+        c(70, 80, 100), # 25-30 kg
+        c(80, 100, 150),# 30-45 kg
+        c(90, 100, 150) # 45-100 kg
+      )
       
-      # Create the table with fixed widths
-      table_html <- div(
-        class = "table-responsive",
-        style = paste0("min-width: 100%; overflow-x: auto;"),
+      header <- tags$thead(tags$tr(
+        tags$th("Weight band"),
+        lapply(seq_len(input$num_flags), function(j) tags$th(paste("Candidate", j)))
+      ))
+      
+      body <- tags$tbody(lapply(seq_along(weight_bands_input), function(i) {
+        band <- weight_bands_input[i]
+        current_band_values <- if (i <= length(current_doses)) current_doses[[i]] else NULL
         
-        div(
-          style = paste0("width: ", total_width, "px; min-width: ", total_width, "px;"),
-          
-          # Header row
-          div(
-            class = "row bg-light py-2 mb-2 font-weight-bold",
-            style = "margin: 0;",
-            
-            div(
-              class = "col px-2 text-center",
-              style = paste0("width: ", weight_band_width, "px; min-width: ", weight_band_width, "px; max-width: ", weight_band_width, "px;"),
-              "Weight Band"
-            ),
-            
-            # Dose headers
-            lapply(1:input$num_flags, function(j) {
-              div(
-                class = "col px-2 text-center",
-                style = paste0("width: ", col_width, "px; min-width: ", col_width, "px; max-width: ", col_width, "px;"),
-                paste0("Dose ", j)
-              )
-            }),
-          ),
-          
-          # Data rows
-          lapply(seq_along(weight_bands_input), function(i) {
-            band <- weight_bands_input[i]
-            
-            # Get current values for this band if they exist
-            current_band_values <- if (!is.null(current_doses) && i <= length(current_doses)) {
-              current_doses[[i]]
+        tags$tr(
+          tags$th(band),
+          lapply(seq_len(input$num_flags), function(j) {
+            value <- if (j <= length(current_band_values)) {
+              current_band_values[j]
+            } else if (i <= length(default_values) && j <= length(default_values[[i]])) {
+              default_values[[i]][j]
             } else {
-              NULL
+              NA
             }
-            
-            # Define default values
-            default_values <- list(
-              c(20, 30, 40),  # 0-6 kg
-              c(20, 30, 40),  # 6-10 kg
-              c(40, 50, 60),  # 10-15 kg
-              c(50, 60, 70),  # 15-20 kg
-              c(60, 70, 80),  # 20-25 kg
-              c(70, 80, 100), # 25-30 kg
-              c(80, 100, 150),# 30-45 kg
-              c(90, 100, 150) # 45-100 kg
-            )
-            
-            # Create alternating row background
-            row_class <- if(i %% 2 == 0) "bg-white" else "bg-light"
-            
-            div(
-              class = paste("row py-2 mb-1", row_class),
-              style = "margin: 0;",
-              
-              # Weight band column
-              div(
-                class = "col px-2 d-flex align-items-center",
-                style = paste0("width: ", weight_band_width, "px; min-width: ", weight_band_width, "px; max-width: ", weight_band_width, "px;"),
-                div(class = "font-weight-bold py-1 text-center w-100", band)
-              ),
-              
-              # Dose columns
-              lapply(1:input$num_flags, function(j) {
-                value <- if (!is.null(current_band_values) && j <= length(current_band_values)) {
-                  current_band_values[j]
-                } else {
-                  if (i <= length(default_values) && j <= length(default_values[[i]])) {
-                    default_values[[i]][j]
-                  } else {
-                    NA
-                  }
-                }
-                
-                div(
-                  class = "col px-2",
-                  style = paste0("width: ", col_width, "px; min-width: ", col_width, "px; max-width: ", col_width, "px;"),
-                  numericInput(
-                    ns(paste0("dose_", gsub("[^a-zA-Z0-9]", "_", band), "_", j)),
-                    NULL,
-                    value = value, 
-                    min = 0
-                  )
-                )
-              })
-            )
+            tags$td(numericInput(
+              ns(paste0("dose_", gsub("[^a-zA-Z0-9]", "_", band), "_", j)),
+              NULL, value = value, min = 0, width = "100%"
+            ))
           })
         )
-      )
+      }))
       
-      # Combine into a card
-      div(
-        class = "card shadow-sm",
-        div(
-          class = "card-header bg-primary text-white",
-          h4("Custom Dose Configuration", class = "mb-0")
-        ),
-        div(
-          class = "card-body p-3",
-          table_html
-        )
-      )
+      div(class = "dose-grid", tags$table(class = "table", header, body))
     })
     
     output$flexible_schedule_ui <- renderUI({
@@ -458,32 +403,10 @@ regimen_server <- function(id) {
         )
       )
       
-      # Build the table header
-      header <- tags$thead(
-        tags$tr(
-          tags$th(
-            "Treatment day",
-            style = paste(
-              "min-width: 130px;",
-              "position: sticky;",
-              "left: 0;",
-              "background: #f2f4f7;",
-              "z-index: 2;"
-            )
-          ),
-          
-          lapply(seq_along(bands), function(i) {
-            tags$th(
-              paste0(bands[i], " kg"),
-              style = paste(
-                "min-width: 125px;",
-                "text-align: center;",
-                "background: #f2f4f7;"
-              )
-            )
-          })
-        )
-      )
+      header <- tags$thead(tags$tr(
+        tags$th("Treatment day"),
+        lapply(bands, function(band) tags$th(paste(band, "kg")))
+      ))
       
       # Build one row per treatment day
       body <- tags$tbody(
@@ -491,15 +414,7 @@ regimen_server <- function(id) {
           
           tags$tr(
             
-            tags$th(
-              paste("Day", day),
-              style = paste(
-                "position: sticky;",
-                "left: 0;",
-                "background: white;",
-                "z-index: 1;"
-              )
-            ),
+            tags$th(paste("Day", day)),
             
             lapply(seq_along(bands), function(i) {
               
@@ -508,7 +423,7 @@ regimen_server <- function(id) {
               )
               
               # Preserve values when the UI is re-rendered
-              current_value <- input[[input_id]]
+              current_value <- isolate(input[[input_id]])
               
               if (is.null(current_value)) {
                 current_value <- 0
@@ -530,19 +445,7 @@ regimen_server <- function(id) {
         })
       )
       
-      div(
-        class = "table-responsive",
-        style = "overflow-x: auto; max-width: 100%;",
-        
-        tags$table(
-          class = "table table-bordered table-striped",
-          style = "min-width: max-content; margin-bottom: 0;",
-          
-          header,
-          body
-        )
-      )
-      
+      div(class = "dose-grid", tags$table(class = "table", header, body))
     })
     
     output$validation_message <- renderText({
@@ -585,37 +488,52 @@ regimen_server <- function(id) {
     observeEvent(input$save_regimen, {
       
       # Reset validation message
-      validation_message(NULL)
+      validation_message("")
+      
+      regimen_name <- trimws(input$regimen_name)
+      is_flexible <- input$dosing_strategy == "Custom_schedule"
+      include_loading <- isTRUE(input$include_loading) && !is_flexible
       
       # Perform validation
-      if (input$regimen_name == "") {
-        validation_message("Please provide a name for the regimen.")
+      if (regimen_name == "") {
+        validation_message("Enter a name for the regimen.")
+        return()
+      }
+      if (regimen_name %in% names(regimens())) {
+        validation_message("Another regimen already has this name. Choose a different one.")
         return()
       }
       if (input$dosing_strategy == "") {
         validation_message("Please select a dosing strategy.")
         return()
       }
-      if (input$maint_freq <= 0 || is.na(input$maint_freq)) {
-        validation_message("Please provide a maintenance dose frequency.")
+      if (!is_flexible && !isTRUE(input$maint_freq > 0)) {
+        validation_message("Enter the number of doses.")
         return()
       }
-      if (input$maint_interval <= 0 || is.na(input$maint_interval)) {
-        validation_message("Please provide a maintenance dose interval.")
+      if (!is_flexible && !isTRUE(input$maint_interval > 0)) {
+        validation_message("Enter the hours between doses.")
         return()
       }
       
-      if (input$include_loading) {
-        if (input$load_freq <= 0 || is.na(input$load_freq)) {
-          validation_message("Please provide a loading dose frequency.")
+      if (include_loading) {
+        if (!isTRUE(input$load_freq > 0)) {
+          validation_message("Enter the number of loading doses.")
           return()
         }
-        if (input$load_interval <= 0 || is.na(input$load_interval)) {
-          validation_message("Please provide a loading dose interval.")
+        if (!isTRUE(input$load_interval > 0)) {
+          validation_message("Enter the hours between loading doses.")
           return()
         }
-        if (is.na(input$loading_dose) && length(weight_bands_load()) == 0) {
-          validation_message("Please provide a loading dose.")
+        if (length(weight_bands_load()) == 0 && !isTRUE(input$loading_dose > 0)) {
+          validation_message("Enter the loading dose.")
+          return()
+        }
+        bands_complete <- vapply(typed_weight_bands(), function(band) {
+          !anyNA(band) && band$max > band$min && band$dose >= 0
+        }, logical(1))
+        if (!all(bands_complete)) {
+          validation_message("Complete every loading dose weight band: from, up to and dose.")
           return()
         }
       }
@@ -672,46 +590,32 @@ regimen_server <- function(id) {
         }
       }
       
-      schedule_days = if (
-        input$dosing_strategy == "Custom_schedule"
-      ) {
-        as.integer(input$schedule_days)
-      } else {
-        NULL
-      }
-      
-      custom_schedule = flexible_schedule
-      
       regimen_id <- paste0("regimen_", format(Sys.time(), "%Y%m%d%H%M%S"), "_", sample(1000:9999, 1))
       
       
       new_regimen <- list(
         id = regimen_id,
-        name = input$regimen_name,
+        name = regimen_name,
         optimization_mode = input$optimization_mode,
         include_adherence = isTRUE(input$include_adherence),
         custom_dose_strength = input$custom_dose_strength,
         strategy = input$dosing_strategy,
-        loading_dose = if (input$include_loading) {
+        loading_dose = if (include_loading) {
           list(
             frequency = input$load_freq,
             interval = input$load_interval,
             fixed_dose = if (length(weight_bands_load()) == 0) input$loading_dose else 0,
             weight_bands = if (length(weight_bands_load()) > 0) {
-              lapply(seq_along(weight_bands_load()), function(i) {
-                list(
-                  min = input[[paste0("band_min_", i)]],
-                  max = input[[paste0("band_max_", i)]],
-                  dose = input[[paste0("band_dose_", i)]]
-                )
-              })
+              typed_weight_bands()
             } else NULL         
           )
         } else NULL,
+        # A flexible schedule holds one dose record per day
         maintenance_dose = list(
-          frequency = input$maint_freq,
-          interval = input$maint_interval
-        )
+          frequency = if (is_flexible) flexible_schedule$days else input$maint_freq,
+          interval = if (is_flexible) 24 else input$maint_interval
+        ),
+        custom_schedule = flexible_schedule
       )
       
       # Add custom doses if using custom allometric WB strategy
@@ -731,120 +635,108 @@ regimen_server <- function(id) {
     
     
     
-    output$saved_regimens <- renderUI({
-      if (length(regimens()) == 0) return(NULL)
-      
-      tagList(
-        h4(class = "mb-3 text-primary", "Saved Regimens"),
-        div(class = "regimen-container", style = "max-height: 600px; overflow-y: auto;",
-            lapply(seq_along(regimens()), function(i) {
-              regimen <- regimens()[[i]]
-              regimen_id <- regimen$id  
-              
-              # Format loading dose info
-              loading_info <- if (!is.null(regimen$loading_dose)) {
-                paste0(
-                  "<strong>Loading: </strong>", 
-                  regimen$loading_dose$frequency, " dose", 
-                  ifelse(regimen$loading_dose$frequency > 1, "s", ""),
-                  " every ", regimen$loading_dose$interval, " hours"
-                )
-              } else {
-                "<strong>Loading: </strong>None"
-              }
-              
-              # Format maintenance dose info
-              maint_info <- paste0(
-                "<strong>Maintenance: </strong>", 
-                regimen$maintenance_dose$frequency, " dose",
-                ifelse(regimen$maintenance_dose$frequency > 1, "s", ""), 
-                " every ", regimen$maintenance_dose$interval, " hours"
-              )
-              
-              # Format strategy
-              strategy_label <- switch(regimen$strategy,
-                                       "Allometric_FFM" = "Allometric (Fat-Free Mass-based)",
-                                       "Allometric_WB" = "Allometric (Weight band-Based)",
-                                       "Conventional" = "Conventional (mg/kg)",
-                                       "costum_allometric_WB" = "Custom Allometric (Weight band-Based)",
-                                       "Custom_schedule" =  "Custom Flexible Schedule",
-                                       regimen$strategy
-              )
-              
-              div(
-                class = "card shadow mb-3 border-left-primary",
-                style = "border-left: 4px solid #4e73df;",
-                div(
-                  class = "card-body py-3",
-                  div(
-                    class = "d-flex justify-content-between align-items-start mb-2",
-                    div(
-                      h5(class = "card-title mb-0 text-primary font-weight-bold", regimen$name),
-                      p(class = "text-muted small mb-0", 
-                        tags$span(class = "badge bg-light text-dark", strategy_label))
-                    ),
-                    actionButton(
-                      ns(paste0("delete_", regimen_id)), 
-                      HTML("<i class='fa fa-trash'></i>"), 
-                      class = "btn btn-outline-danger btn-sm",
-                      title = "Delete Regimen"
-                    )
-                  ),
-                  hr(class = "my-2"),
-                  div(
-                    class = "row regimen-details",
-                    div(
-                      class = "col-md-6",
-                      HTML(loading_info)
-                    ),
-                    div(
-                      class = "col-md-6", 
-                      HTML(maint_info)
-                    )
-                  ),
-                  
-                  # Additional details for custom weight bands if applicable
-                  if (!is.null(regimen$custom_doses)) {
-                    div(
-                      class = "mt-2 pt-2 border-top small",
-                      p(class = "mb-1", tags$strong("Custom Dosing:"), 
-                        paste0(" ", length(regimen$custom_doses$weight_bands), " weight bands with ", 
-                               regimen$custom_doses$num_flags, " dose level", 
-                               ifelse(regimen$custom_doses$num_flags > 1, "s", ""), " each")
-                      )
-                    )
-                  } else if (!is.null(regimen$loading_dose$weight_bands)) {
-                    div(
-                      class = "mt-2 pt-2 border-top small",
-                      p(class = "mb-1", tags$strong("Weight Bands:"), 
-                        paste0(" ", length(regimen$loading_dose$weight_bands), " custom loading dose bands")
-                      )
-                    )
-                  } else NULL
-                )
-              )
-            })
+    # A starting point: the recommended reference and the conventional dose
+    observeEvent(input$load_example, {
+      example <- function(name, strategy) {
+        list(
+          id = paste0("example_", strategy),
+          name = name,
+          optimization_mode = "regular",
+          include_adherence = FALSE,
+          custom_dose_strength = NULL,
+          strategy = strategy,
+          loading_dose = NULL,
+          maintenance_dose = list(frequency = 28, interval = 24)
         )
+      }
+      regimens(list(
+        "FFM 28 days" = example("FFM 28 days", "Allometric_FFM"),
+        "Conventional 28 days" = example("Conventional 28 days", "Conventional")
+      ))
+    })
+    
+    output$saved_regimens <- renderUI({
+      add_button <- function(label, class) {
+        actionButton(ns("add_regimen"), label, icon = icon("plus"), class = class)
+      }
+      
+      if (length(regimens()) == 0) {
+        return(empty_state(
+          "Start with your reference regimen",
+          "The first regimen is the reference that the others are compared with. You can also start from the standard 28-day comparison of allometric and conventional dosing.",
+          add_button("Add regimen", "btn-primary"),
+          actionButton(ns("load_example"), "Use the 28-day example", class = "btn-light")
+        ))
+      }
+      
+      action_button <- function(label, action, id, class = "btn-quiet", title = NULL) {
+        tags$button(
+          type = "button", class = paste("btn", class), title = title,
+          onclick = sprintf("Shiny.setInputValue('%s', {action: '%s', id: '%s'}, {priority: 'event'})",
+                            ns("regimen_action"), action, id),
+          label
+        )
+      }
+      
+      rows <- lapply(seq_along(regimens()), function(i) {
+        regimen <- regimens()[[i]]
+        loading <- regimen$loading_dose
+        details <- c(
+          strategy_labels[[regimen$strategy]],
+          if (regimen$strategy == "Custom_schedule") {
+            paste0(regimen$custom_schedule$days, " days, ",
+                   nrow(regimen$custom_schedule$bands), " weight bands")
+          } else {
+            describe_schedule(regimen$maintenance_dose$frequency, regimen$maintenance_dose$interval)
+          }
+        )
+        extra <- c(
+          if (!is.null(loading)) {
+            paste("Loading:", describe_schedule(loading$frequency, loading$interval))
+          },
+          if (!is.null(regimen$custom_doses)) {
+            paste0(length(regimen$custom_doses$weight_bands), " weight bands with ",
+                   regimen$custom_doses$num_flags, " candidate doses each")
+          },
+          if (regimen$optimization_mode != "regular") mode_labels[[regimen$optimization_mode]],
+          if (isTRUE(regimen$include_adherence)) describe_adherence(regimen)
+        )
+        
+        div(
+          class = "regimen-row",
+          div(
+            span(class = "regimen-name", regimen$name),
+            if (i == 1) span(class = "tag tag-reference", "Reference") else span(class = "tag tag-comparator", "Comparator"),
+            div(class = "regimen-meta", paste(details, collapse = ". ")),
+            if (length(extra) > 0) div(class = "regimen-meta", paste(extra, collapse = ". "))
+          ),
+          div(
+            class = "regimen-actions",
+            if (i > 1) action_button("Set as reference", "reference", regimen$id),
+            action_button("Delete", "delete", regimen$id, "btn-quiet is-delete",
+                          paste("Delete", regimen$name))
+          )
+        )
+      })
+      
+      panel(
+        "Dosing regimens",
+        description = "All regimens are compared with the reference.",
+        actions = add_button("Add regimen", "btn-light"),
+        rows
       )
     })
     
-    
-    # Delete a regimen
-    observe({
-      for (i in seq_along(regimens())) {
-        regimen <- regimens()[[i]]
-        regimen_id <- regimen$id
-        
-        # Create a local function to handle the deletion
-        local({
-          local_id <- regimen_id
-          observeEvent(input[[paste0("delete_", local_id)]], {
-            current_regimens <- regimens()
-            # Find the regimen with this ID and remove it
-            to_keep <- sapply(current_regimens, function(r) r$id != local_id)
-            regimens(current_regimens[to_keep])
-          }, ignoreInit = TRUE)
-        })
+    # The reference is the first regimen in the list
+    observeEvent(input$regimen_action, {
+      current_regimens <- regimens()
+      ids <- vapply(current_regimens, function(r) r$id, character(1))
+      selected <- ids == input$regimen_action$id
+      
+      if (input$regimen_action$action == "delete") {
+        regimens(current_regimens[!selected])
+      } else if (input$regimen_action$action == "reference") {
+        regimens(c(current_regimens[selected], current_regimens[!selected]))
       }
     })
     

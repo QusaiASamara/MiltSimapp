@@ -1,92 +1,52 @@
-target_attainment_sumplots <- function(ref_data, binned_df, dosing_strategy, ref_regimen_name) {
-  # Pre-process data once
-  required_cols <- c("ID", "AUC", "TEC90", "BIN", "BINNED_WT")
+# Exposure of the selected regimen by weight, one panel per metric. The grey area
+# is the range of the reference regimen (Tukey whiskers) and the dashed line is
+# the target. `limits` holds one target per metric.
+target_attainment_sumplots <- function(ref_data, binned_df, limits,
+                                       metrics = c("AUC", "TEC90")) {
   
-  # More efficient data preprocessing using data.table
-  library(data.table)
+  metric_titles <- c(AUC = "AUC until end of treatment",
+                     TEC90 = "Time above EC90",
+                     T_EC90 = "Time to reach EC90")
+  metric_units <- c(AUC = "mg\u00b7day/L", TEC90 = "days", T_EC90 = "days")
   
-  # Convert to data.table and rename column in one step
-  ref_dt <- setDT(ref_data)[, .(
-    ID, 
-    WT_BAND = get(grep("^WT_BAND", names(ref_data), value = TRUE)[1]),
-    AUC, 
-    TEC90, 
-    BIN, 
-    BINNED_WT
-  )]
+  data <- as.data.frame(binned_df)
+  data$WT_BAND <- data[[grep("^WT_BAND", names(data), value = TRUE)[1]]]
+  data$WT_BAND <- gsub("\\b0(\\d)", "\\1", data$WT_BAND)   # "06 to 09 kg" as "6 to 9 kg"
+  data$WEIGHT <- factor(data$BIN, levels = sort(unique(data$BIN)))
   
-  binned_dt <- setDT(binned_df)[, .(
-    ID, 
-    WT_BAND = get(grep("^WT_BAND", names(binned_df), value = TRUE)[1]),
-    AUC, 
-    TEC90, 
-    BIN, 
-    BINNED_WT,
-    COUNT_BIN_bin
-  )]
+  # Order the bands by weight rather than alphabetically
+  band_order <- tapply(data$BIN, data$WT_BAND, min)
+  data$WT_BAND <- factor(data$WT_BAND, levels = names(sort(band_order)))
+  counts <- distinct(data, WEIGHT, COUNT_BIN_bin)
   
-  
-  # Calculate bounds for both metrics at once
-  bounds <- list(
-    AUC = calc_bounds(ref_dt, "AUC"),
-    TEC90 = calc_bounds(ref_dt, "TEC90")
-  )
-  
-
-  # Function to create main plots
-  create_main_plot <- function(data, metric, bounds, title) {
+  create_main_plot <- function(metric) {
+    bounds <- calc_bounds(ref_data, metric)
+    values <- data[[metric]]
+    pct_in_bounds <- 100 * sum(values >= bounds[1] & values <= bounds[2], na.rm = TRUE) /
+      sum(!is.na(values))
+    y_range <- range(values, na.rm = TRUE)
     
-    pct_in_bounds <- round(100 * sum(data[[metric]] >= bounds[1] & 
-                                       data[[metric]] <= bounds[2], na.rm = TRUE) / 
-                             sum(!is.na(data[[metric]])), 1)
-    
-    y_range <- range(data[[metric]], na.rm = TRUE)
-    y_label_pos <- y_range[2] + (y_range[2] - y_range[1]) * 0.15
-    
-    ggplot(data, aes(x = as.factor(BIN), y = get(metric), fill = WT_BAND)) +
-      geom_rect(
-        xmin = -Inf, xmax = Inf,
-        ymin = bounds[1], ymax = bounds[2],
-        fill = "lightyellow", alpha = 0.3,
-        color = "gold", size = 0.2, linetype = "dashed"
-          
-      ) +
-      geom_boxplot(color = "black", size = 0.5, outlier.shape = NA) +
+    ggplot(data, aes(x = WEIGHT, y = .data[[metric]], fill = WT_BAND)) +
+      annotate("rect", xmin = -Inf, xmax = Inf, ymin = bounds[1], ymax = bounds[2],
+               fill = "#eef1f5") +
+      geom_boxplot(colour = chart_ink, linewidth = 0.4, outlier.shape = NA) +
+      geom_hline(yintercept = limits[[metric]], linetype = "dashed",
+                 colour = "#c2410c", linewidth = 0.8) +
+      geom_text(data = counts, inherit.aes = FALSE,
+                aes(x = WEIGHT, y = y_range[2] + diff(y_range) * 0.12, label = COUNT_BIN_bin),
+                size = 3.3, colour = chart_muted) +
+      scale_fill_manual(values = ordered_blues(nlevels(data$WT_BAND)), name = "Weight band") +
+      guides(fill = guide_legend(nrow = 1)) +
       labs(
         x = "Weight (kg)",
-        subtitle = sprintf("%s - %.1f%% within reference bounds", metric, pct_in_bounds),
-        y = ifelse(metric == "AUC", 
-                   "AUC at EOT (mg*day/L)", 
-                   "T>EC90 (days)"),
-        fill = "WT_BAND"
+        y = metric_units[[metric]],
+        title = metric_titles[[metric]],
+        subtitle = sprintf("%.1f%% of individuals within the reference range", pct_in_bounds)
       ) +
-      geom_hline(
-        yintercept = ifelse(metric == "AUC", upper_ci_obs_AUC, lower_ci_obs_TOEC90), 
-        linetype = "dashed", 
-        color = "yellowgreen", 
-        size = 0.8
-      ) +
-      geom_text(
-        data = data,
-        aes(x = as.factor(BIN), y = y_label_pos, label = COUNT_BIN_bin),
-        size = 3,
-        vjust = 0.5
-      ) +
-      theme_bw() +
-      theme(
-        plot.title = element_text(face = "bold", size = 12, hjust = 0),
-        plot.subtitle = element_text(hjust = 0, size = 13, color = "gray40"),
-        axis.title = element_text(size = 15, face = "bold"),
-        axis.text = element_text(size = 15, color = "black"),
-        axis.text.x = element_text(size = 12, angle = 0, hjust = 0.5),
-        legend.position = "right"
-      )
+      theme_miltsim() +
+      theme(legend.position = if (metric == metrics[1]) "top" else "none")
   }
   
-  # Create all plots efficiently
-    p1 <- create_main_plot(binned_dt, "AUC", bounds$AUC, paste(dosing_strategy, "- AUC Distribution"))
-    p2 <- create_main_plot(binned_dt, "TEC90", bounds$TEC90, paste(dosing_strategy, "- T>EC90 Distribution")) 
-    
-  plot_grid(p1, p2, ncol = 1, align = "v")
-    
+  plot_grid(plotlist = lapply(metrics, create_main_plot), ncol = 1, align = "v",
+            rel_heights = c(1.15, rep(1, length(metrics) - 1)))
 }

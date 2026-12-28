@@ -6,27 +6,29 @@ server <- function(input, output, session) {
   #################################
   
 
-  observeEvent(input$show_inputs, {
-    toggle("covariate_panel")
-  })
+  # Page navigation
+  go_to <- function(page) bslib::nav_select("main_tabs", page, session = session)
+  observeEvent(input$to_regimens, go_to("regimens"))
+  observeEvent(input$to_setup, go_to("regimens"))
+  observeEvent(input$empty_to_setup, go_to("regimens"))
   
-  observeEvent(input$show_inputs_imp, {
-    toggle("covariate_panel_imp")
-  })
+  # What has been set up so far
+  population_ready <- reactiveVal(FALSE)
+  population_version <- reactiveVal(0)
+  results_info <- reactiveVal(NULL)
+  
+  output$population_ready <- reactive(population_ready())
+  output$results_ready <- reactive(!is.null(results_info()))
+  outputOptions(output, "population_ready", suspendWhenHidden = FALSE)
+  outputOptions(output, "results_ready", suspendWhenHidden = FALSE)
   
   
   data <- eventReactive(input$go_button, {
     if (input$population_type == "predefined") {
       shiny::req(input$population)
       
-      if (input$use_seed) {
-        shiny::validate(
-          shiny::need(input$seed_value, "Please enter a seed value.")
-        )
-      }
-      
       # Determine seed value
-      seed_value <- if (input$use_seed) {
+      seed_value <- if (input$use_seed && isTRUE(input$seed_value > 0)) {
         as.integer(input$seed_value)
       } else {
         as.integer(sample.int(1e6, 1))
@@ -69,6 +71,12 @@ server <- function(input, output, session) {
       # Read the uploaded file
       file_path <- input$upload_csv$datapath
       
+      missing_columns <- setdiff(c("ID", "AGE", "SEX", "WT", "HT"), names(fread(file_path, nrows = 0)))
+      if (length(missing_columns) > 0) {
+        stop("The file has no column named ", paste(missing_columns, collapse = ", "),
+             ". Use the template to see the format.")
+      }
+      
       # Load the imported population data
       data_list <- load_imported_pop(file_path,input$min_age_imp,input$max_age_imp,
                                      input$min_WT_imp,input$max_WT_imp,input$min_HT_imp,
@@ -78,16 +86,92 @@ server <- function(input, output, session) {
     }
   })
   
-  output$model_loaded <- renderText({
-    shiny::req(input$go_button)
-    
-    if (input$use_seed) {
-      shiny::validate(
-        shiny::need(input$seed_value, "Please enter a seed value.")
-      )
+  # Load the population as soon as the button is pressed, and say what went wrong
+  # if that fails
+  observeEvent(input$go_button, {
+    if (input$population_type == "import" && is.null(input$upload_csv)) {
+      showNotification("Choose a CSV file first.", type = "warning")
+      return()
+    }
+    if (input$population_type == "predefined" && input$use_seed && !isTRUE(input$seed_value > 0)) {
+      showNotification("Enter a seed, or switch off the option to generate the same population every time.",
+                       type = "warning")
+      return()
     }
     
-    "Population is loaded successfully!"
+    loaded <- tryCatch({
+      individuals <- data()$WHO_data_HT_WT_FFM
+      if (nrow(individuals) == 0) {
+        stop("No individuals fall within the age, weight and height limits.")
+      }
+      TRUE
+    }, error = function(e) {
+      showNotification(paste("The population could not be loaded.", conditionMessage(e)),
+                       type = "error", duration = 10)
+      FALSE
+    })
+    
+    if (loaded) {
+      is_import <- input$population_type == "import"
+      limit <- function(name) input[[paste0(name, if (is_import) "_imp" else "")]]
+      generated <- !is_import && input$population %in%
+        c("Pediatric Eastern African Virtual VL Population", "WHO Virtual Population")
+      population_name(if (is_import) {
+        paste("Imported file", input$upload_csv$name)
+      } else if (generated) {
+        paste0(input$population, ", ", input$subj_num, " individuals per sex and age in ", input$age_unit,
+               ", seed ", if (input$use_seed) input$seed_value else "chosen at random")
+      } else {
+        input$population
+      })
+      population_limits(sprintf(
+        "Limited to age %s to %s years, weight %s to %s kg and height %s to %s cm.",
+        limit("min_age"), limit("max_age"), limit("min_WT"), limit("max_WT"),
+        limit("min_HT"), limit("max_HT")
+      ))
+      adults_left_out(!is_import && isTRUE(limit("max_age") <= 18) &&
+                        input$population %in% c("Eastern African Virtual VL Population",
+                                                "Female Eastern African Virtual VL Population"))
+      population_version(population_version() + 1)
+    }
+    population_ready(loaded)
+  })
+  
+  population_limits <- reactiveVal("")
+  population_name <- reactiveVal("")
+  adults_left_out <- reactiveVal(FALSE)
+  
+  output$population_summary <- renderUI({
+    shiny::req(population_ready())
+    individuals <- data()$WHO_data_HT_WT_FFM
+    
+    median_range <- function(x, digits) {
+      list(
+        value = round(median(x, na.rm = TRUE), digits),
+        note = paste("Range", round(min(x, na.rm = TRUE), digits), "to", round(max(x, na.rm = TRUE), digits))
+      )
+    }
+    age <- median_range(individuals$AGE, 1)
+    weight <- median_range(individuals$WT, 1)
+    n_female <- sum(individuals$SEX == 1)
+    
+    tagList(
+      div(
+        class = "kpi-row",
+        kpi("Individuals", format(nrow(individuals), big.mark = ",")),
+        kpi("Female", paste0(round(100 * n_female / nrow(individuals)), "%"),
+            note = paste(format(n_female, big.mark = ","), "female,",
+                         format(nrow(individuals) - n_female, big.mark = ","), "male")),
+        kpi("Median age", age$value, "years", age$note),
+        kpi("Median weight", weight$value, "kg", weight$note)
+      ),
+      p(class = "filter-line", population_limits()),
+      if (adults_left_out()) {
+        div(class = "ms-note is-warning", icon("triangle-exclamation"),
+            "This population includes adults, but the age limit leaves out everyone above 18. ",
+            "Raise it under Age, weight and height limits to include them.")
+      }
+    )
   })
   
   output$download_template <- downloadHandler(
@@ -98,91 +182,16 @@ server <- function(input, output, session) {
   )
   
   output$virtual_pop <- renderPlot({
-    shiny::req(input$explore)
-    data_list <- data()
-    
-    ggplot(data_list$WHO_data_HT_WT_FFM_long, 
-           aes(x = VAL, fill = GENDER, color = GENDER)) +
-      geom_density(alpha = 0.4, linewidth = 0.7) +
-      facet_wrap(~METRIC, scales = "free_x", nrow = 1) +
-      theme_bw() +
-      scale_fill_brewer(palette = "Set1") +
-      scale_color_brewer(palette = "Set1") +
-      labs(
-        title = "Distribution of covariates by Gender",
-        subtitle = "Comparison of density distributions across measurement categories",
-        x = "Value", 
-        y = "Density") +
-          theme(
-            legend.position = "bottom",
-            legend.title = element_text(face = "bold"),
-            strip.text = element_text(face = "bold", size = 11),
-            plot.title = element_text(face = "bold", size = 14),
-            plot.subtitle = element_text(size = 11, color = "gray30"),
-            axis.title = element_text(face = "bold"),
-            panel.grid.minor = element_blank(),
-            panel.spacing = unit(1.5, "lines"))
-    
-  }) 
+    shiny::req(population_ready())
+    plot_covariate_distribution(data()$WHO_data_HT_WT_FFM_long)
+  }, res = 96)
   
   output$age_metric_plot <- renderPlot({
-    shiny::req(input$explore)
-    data_list <- data()
-    
-    ggplot(data_list$WHO_data_HT_WT_FFM_long, aes(x = AGE, y = VAL, color = GENDER)) +
-      geom_point(alpha = 0.1, size = 1.5) +
-      geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), 
-                  se = TRUE, level = 0.95) +
-      facet_wrap(~METRIC, scales = "free") +
-      theme_bw() +
-      labs(
-        x = "Age (years)",
-        y = "Value",
-        color = "Gender"
-      ) +
-      theme(
-        panel.grid.minor = element_blank(),
-        legend.position = "bottom",
-        strip.text = element_text(face = "bold", size = 14),  # Larger facet labels
-        plot.title = element_text(face = "bold", hjust = 0.5, size = 16),
-        plot.margin = margin(t = 10, r = 15, b = 10, l = 10),  # Add some breathing room
-        axis.title = element_text(face = "bold"),  # Bold axis titles
-        legend.title = element_text(face = "bold")  # Bold legend title
-      )
-    
-  })
-  
-  output$id_count <- renderValueBox({
-    shiny::req(input$explore)
-    data_list <- data()
-    id_count <- length(unique(data_list$WHO_data_HT_WT_FFM_long$ID))
-    valueBox(
-      value = id_count,
-      subtitle = "Total Individuals count",
-      icon = icon("id-badge"))
-  })
-  
-  output$gender_distribution <- renderValueBox({
-    shiny::req(input$explore)
-    data_list <- data()
-    unique_data <- data_list$WHO_data_HT_WT_FFM_long[!duplicated(data_list$WHO_data_HT_WT_FFM_long$ID), ]
-    gender_counts <- table(unique_data$GENDER)    
-    valueBox(
-      value = paste0("Males: ", gender_counts["Boys"], ", Females: ", gender_counts["Girls"]),
-      subtitle = "Gender Distribution",
-      icon = icon("venus-mars"),
-    )
-  })
-  
-  
+    shiny::req(population_ready())
+    plot_growth(data()$WHO_data_HT_WT_FFM_long)
+  }, res = 96)
   
   output$demographics_map <- renderLeaflet({
-    shiny::req(
-      input$go_button,
-      input$population == "Pediatric Eastern African Virtual VL Population",
-      input$pop_sim_res == "Demographics"
-    )
-    
     # Generate demographic map
     create_demographic_map()
   })
@@ -209,8 +218,8 @@ server <- function(input, output, session) {
   observeEvent(input$show_upload_instructions, {
     showModal(modalDialog(
       title = "Model File Upload Instructions",
-      includeMarkdown("helper_functions/file_upload_instructions.Rmd"),  # Or you can use the text directly
-      footer = modalButton("Close"),
+      includeMarkdown("helper_functions/file_upload_instructions.Rmd"),
+      footer = actionButton("open_model_upload", "Back to the model", class = "btn-primary"),
       size = "l"
     ))
   })
@@ -221,51 +230,37 @@ server <- function(input, output, session) {
     saved_model_code = NULL,
     saved_model = NULL,
     model_name = NULL,
+    uploaded_model_name = NULL,
     model_compile_error = NULL,
     temp_model_dir = NULL,
     uploaded_files = NULL
   )
   
   output$current_model_display <- renderUI({
-    if (!is.null(rv$model_name)) {
-      div(
-        class = "current-model-box",
-        style = "border: 1px solid #d3d3d3; 
-             padding: 10px; 
-             margin-bottom: 10px; 
-             display: flex; 
-             justify-content: space-between; 
-             align-items: center;",
-        div(
-          strong("Current Model: "),
-          span(ifelse(is.null(rv$model_name), "Uploaded Model", rv$model_name))
-        ),
-        actionButton("remove_current_model", 
-                     label = "Remove Model", 
-                     icon = icon("trash"),
-                     class = "btn-danger btn-sm")
-      )
-    } else {
-      NULL
+    if (is.null(rv$saved_model_code)) {
+      return(p(class = "help-block mb-2", "Upload an mrgsolve or NONMEM model to use it here."))
     }
+    div(
+      class = "d-flex justify-content-between align-items-center mb-2",
+      span(class = "fw-semibold", rv$uploaded_model_name),
+      actionButton("remove_current_model", "Remove", class = "btn-quiet is-delete")
+    )
   })
   
-  
-  
   observeEvent(input$open_model_upload, {
-    # Validate model loading state with more informative messages
-    if (!is.null(rv$model_name)) {
-      showModal(
-        modalDialog(
-          title = "Model Already Loaded",
-          "A model is currently loaded. Please remove the existing model before uploading a new one.",
-          footer = modalButton("Close"),
-          easyClose = TRUE
-        )
-      )
-    } else {
-      showModal(model_UI())
-    }
+    showModal(model_UI())
+  })
+  
+  output$pk_model_stat <- render_gt({
+    model_parameter_verrest()
+  })
+  
+  observeEvent(input$show_model_parameters, {
+    showModal(modalDialog(
+      title = "Model parameters",
+      gt_output("pk_model_stat"),
+      size = "l", easyClose = TRUE, footer = modalButton("Close")
+    ))
   })
   
   observeEvent(input$remove_current_model, {
@@ -274,6 +269,7 @@ server <- function(input, output, session) {
       # Reset all model-related reactive values
       rv$saved_model <- NULL
       rv$model_name <- NULL
+      rv$uploaded_model_name <- NULL
       rv$saved_model_code <- NULL
       rv$current_model <- NULL
       rv$model_compile_error <- NULL
@@ -420,8 +416,7 @@ server <- function(input, output, session) {
       
       # Save the model details
       rv$saved_model_code <- temp_model_file
-      rv$model_name <- paste0("Translated Model (", 
-                              format(Sys.time(), "%Y-%m-%d %H:%M"), ")")
+      rv$uploaded_model_name <- paste("Saved", format(Sys.time(), "%Y-%m-%d %H:%M"))
       
       # Update UI
       updateSelectInput(session, "model", selected = "Upload Own Model")
@@ -506,13 +501,6 @@ server <- function(input, output, session) {
           stop(paste("Unknown model type:", input$model))
         }
         
-        # Success notification
-        showNotification(
-          paste("Model", rv$model_name, "loaded successfully"), 
-          type = "message", 
-          duration = 3
-        )
-        
         # Return the model
         return(rv$saved_model)
         
@@ -543,18 +531,98 @@ server <- function(input, output, session) {
   regimen_data <- regimen_server("regimen")
   
   
-  combined_regimens <- eventReactive(input$run_model, {
-    shiny::req(input$weight)
+  # Check the setup before a run, then simulate and open the results
+  run_request <- reactiveVal(0)
+  
+  setup_signature <- reactive({
+    list(
+      population = population_version(),
+      model = list(input$model, input$IIV, input$RUV, rv$saved_model_code),
+      settings = list(input$weight, input$custom_limit,
+                      if (isTRUE(input$custom_limit)) list(input$upp_limit, input$lower_limit),
+                      input$End_sim, input$delta_sim),
+      regimens = unname(regimen_data$regimens())
+    )
+  })
+  
+  observeEvent(input$run_model, {
+    regimens <- regimen_data$regimens()
+    
+    problem <- if (!population_ready()) {
+      "Load a population first."
+    } else if (length(regimens) == 0) {
+      "Add at least one regimen first."
+    } else if (!isTRUE(input$weight > 0)) {
+      "Enter the highest weight to include in the analysis settings."
+    } else if (!isTRUE(input$End_sim > 0) || !isTRUE(input$delta_sim > 0)) {
+      "Enter the simulation time and time step in the analysis settings."
+    } else if (min(data()$WHO_data_HT_WT_FFM$WT) >= input$weight) {
+      paste0("Nobody in this population weighs less than ", input$weight,
+             " kg. Raise the weight limit in the analysis settings.")
+    } else {
+      durations <- vapply(regimens, function(r) {
+        course <- function(dose) if (is.null(dose)) 0 else dose$frequency * dose$interval / 24
+        course(r$maintenance_dose) + course(r$loading_dose)
+      }, numeric(1))
+      if (max(durations) > input$End_sim) {
+        paste0("The longest regimen lasts ", max(durations), " days, but the simulation stops at day ",
+               input$End_sim, ". Raise it under Simulation time.")
+      }
+    }
+    
+    if (!is.null(problem)) {
+      showNotification(problem, type = "warning", duration = 8)
+      return()
+    }
+    
+    if (is.null(model())) return()
+    
+    run_request(run_request() + 1)
+    finished <- tryCatch(
+      !is.null(combined_regimens()),
+      error = function(e) {
+        showNotification(paste("The simulation stopped.", conditionMessage(e)),
+                         type = "error", duration = 12)
+        FALSE
+      }
+    )
+    
+    if (!finished) {
+      results_info(NULL)
+      return()
+    }
+    
+    results_info(list(
+      mode = regimens[[1]]$optimization_mode,
+      regimens = regimens,
+      signature = setup_signature(),
+      auc_limit = upper_ci_obs_AUC,
+      tec90_limit = lower_ci_obs_TOEC90,
+      custom_limit = isTRUE(input$custom_limit) && !(is.na(input$upp_limit) && is.na(input$lower_limit)),
+      max_weight = input$weight,
+      n = sum(floor(data()$WHO_data_HT_WT_FFM$WT) < input$weight),
+      # Kept for the downloads, which describe this run even if the setup changes
+      population = data()$WHO_data_HT_WT_FFM,
+      time = Sys.time(),
+      settings = list(
+        population = population_name(),
+        population_limits = population_limits(),
+        model = if (input$model == "Upload Own Model") rv$uploaded_model_name else input$model,
+        iiv = if (input$model != "Upload Own Model") input$IIV,
+        ruv = if (input$model != "Upload Own Model") input$RUV,
+        end = input$End_sim,
+        delta = input$delta_sim
+      )
+    ))
+    go_to("results")
+  })
+  
+  combined_regimens <- eventReactive(run_request(), {
+    shiny::req(run_request() > 0)
+    withProgress(message = "Running the simulation", value = 0.1, detail = "Exposure limits", {
     # Get all saved regimens
     all_regimens <- regimen_data$regimens()
     
-    validate(
-      need(!is.null(input$weight), "Please enter a weight value."))
-    
-    if (is.null(all_regimens) || length(all_regimens) == 0) {
-      showNotification("No regimens found. Please add a regimen before running the model.", type = "warning")
-      return(NULL)
-    }
     regimen_list <- list()
     
     
@@ -615,6 +683,7 @@ server <- function(input, output, session) {
     
     # Iterate over each saved regimen
     for (regimen_name in names(all_regimens)) {
+      incProgress(0.85 / length(all_regimens), detail = regimen_name)
       
       current_regimen <- all_regimens[[regimen_name]]
       regimen_label <- current_regimen$name  # Ensure this is the correct field
@@ -741,44 +810,130 @@ server <- function(input, output, session) {
       # regimen_list[["Reference"]] <- ref_data
       regimen_list[[regimen_label]] <- generated_regimen
     }
-    return(regimen_list)
+    regimen_list
+    })
   })
   
-  observeEvent(combined_regimens(), {
-    shiny::req(combined_regimens())
+  # Keep the regimens that were being inspected when the comparison is run again
+  observeEvent(results_info(), {
+    regimens <- names(results_info()$regimens)
+    keep <- function(current, default) if (isTRUE(current %in% regimens)) current else default
     
-    updateSelectInput(session,
-                      inputId = "select_hazard_sumplot",
-                      choices = names(combined_regimens()),
-                      selected = names(combined_regimens())[1])
+    updateSelectInput(session, "select_sum_plot", choices = regimens,
+                      selected = keep(input$select_sum_plot, regimens[min(2, length(regimens))]))
+    updateSelectInput(session, "select_sum_plot_ref", choices = regimens, selected = regimens[1])
   })
   
+  # Downloads of the last run
+  export_name <- function(name, extension) {
+    paste0("MiltSim_", name, "_", format(results_info()$time, "%Y%m%d_%H%M"), ".", extension)
+  }
   
-  observeEvent(combined_regimens(), {
-    shiny::req(combined_regimens())
-    
-    updateSelectInput(session,
-                      inputId = "select_sum_plot",
-                      choices = names(combined_regimens()),
-                      selected = names(combined_regimens())[1])
+  output$download_all <- downloadHandler(
+    filename = function() export_name("results", "zip"),
+    content = function(file) {
+      withProgress(message = "Preparing the files", {
+        write_export_zip(combined_regimens(), results_info(), file, progress = function(label) {
+          incProgress(1 / (length(export_files) + 1), detail = label)
+        })
+      })
+    },
+    contentType = "application/zip"
+  )
+  outputOptions(output, "download_all", suspendWhenHidden = FALSE)
+  
+  lapply(names(export_files), function(name) {
+    id <- paste0("download_", name)
+    output[[id]] <- downloadHandler(
+      filename = function() export_name(name, "csv"),
+      content = function(file) write_export(name, combined_regimens(), results_info(), file),
+      contentType = "text/csv"
+    )
+    outputOptions(output, id, suspendWhenHidden = FALSE)
   })
   
-  observeEvent(combined_regimens(), {
-    shiny::req(combined_regimens())
-    
-    updateSelectInput(session,
-                      inputId = "select_sum_plot_ref",
-                      choices = names(combined_regimens()),
-                      selected = names(combined_regimens())[1])
+  # The regimen shown in the detail tabs
+  selected_regimen <- reactive({
+    shiny::req(results_info(), input$select_sum_plot)
+    regimen <- combined_regimens()[[input$select_sum_plot]]
+    shiny::req(regimen)
+    regimen
   })
   
-  observeEvent(combined_regimens(), {
-    shiny::req(combined_regimens())
+  reference_regimen <- reactive({
+    shiny::req(results_info(), input$select_sum_plot_ref)
+    regimen <- combined_regimens()[[input$select_sum_plot_ref]]
+    shiny::req(regimen)
+    regimen
+  })
+  
+  # Strip under the navigation bar
+  output$setup_strip <- renderUI({
+    n_regimens <- length(regimen_data$regimens())
+    model_label <- switch(input$model,
+                          "L. Verrest (2023)" = "Verrest et al. 2023",
+                          "Chu, W.-Y. (2024)" = "Chu et al. 2024",
+                          if (is.null(rv$saved_model_code)) "None uploaded" else "My own model")
+    results <- if (is.null(results_info())) {
+      list("Not run yet", "todo")
+    } else if (!identical(results_info()$signature, setup_signature())) {
+      list("Settings changed, run again", "stale")
+    } else {
+      list("Up to date", "done")
+    }
     
-    updateSelectInput(session,
-                      inputId = "select_hazard_sumplot_ref",
-                      choices = names(combined_regimens()),
-                      selected = names(combined_regimens())[1])
+    div(
+      class = "setup-strip",
+      div(
+        class = "setup-strip-inner",
+        if (population_ready()) {
+          setup_item("Population", paste(format(nrow(data()$WHO_data_HT_WT_FFM), big.mark = ","), "individuals"))
+        } else {
+          setup_item("Population", "Not loaded", "todo")
+        },
+        setup_item("Model", model_label, if (model_label == "None uploaded") "todo" else "done"),
+        if (n_regimens > 0) {
+          setup_item("Regimens", paste0(n_regimens, ", reference ", regimen_data$regimens()[[1]]$name))
+        } else {
+          setup_item("Regimens", "None added", "todo")
+        },
+        setup_item("Results", results[[1]], results[[2]])
+      )
+    )
+  })
+  
+  output$stale_note <- renderUI({
+    shiny::req(results_info())
+    if (identical(results_info()$signature, setup_signature())) return(NULL)
+    div(class = "ms-note is-warning", icon("triangle-exclamation"),
+        "You changed the setup after this run. These results show the earlier settings until you run the simulation again.")
+  })
+  
+  output$result_figures <- renderUI({
+    info <- shiny::req(results_info())
+    source <- if (info$custom_limit) {
+      "Includes custom limits"
+    } else if (isTRUE(info$regimens[[1]]$include_adherence)) {
+      "From FFM dosing on the reference schedule, with missed doses"
+    } else {
+      "From FFM dosing on the reference schedule"
+    }
+    div(
+      class = "kpi-row",
+      kpi("Upper target, AUC", info$auc_limit, "mg\u00b7day/L", source),
+      kpi("Lower target, T>EC90", info$tec90_limit, "days", source),
+      kpi("Individuals simulated", format(info$n, big.mark = ","), note = paste("Below", info$max_weight, "kg")),
+      kpi("Analysis type", tags$small(mode_labels[[info$mode]]))
+    )
+  })
+  
+  output$candidate_dose_note <- renderUI({
+    info <- shiny::req(results_info())
+    regimen <- info$regimens[[shiny::req(input$select_sum_plot)]]
+    if (!isTRUE(regimen$custom_doses$num_flags > 1)) return(NULL)
+    div(class = "ms-note", icon("circle-info"),
+        "This regimen tests several candidate doses per weight band. The charts and statistics here combine all of them, ",
+        "while the target attainment and the dose table use the selected dose.")
   })
   
   #####################################
@@ -787,137 +942,49 @@ server <- function(input, output, session) {
   
   
   output$target_attainment_plot <- renderPlotly({
-    shiny::req(input$run_model)
-    shiny::req(input$tab_selected == "Pharmacokinetics")
-    data_frames <- combined_regimens()
-    
-    
-    AUC_TOEC90_datasets <- lapply(data_frames, function(lst) {
-      lst[grep("^AUC_TOEC90_", names(lst))]
-    })
-    
-    renamed_datasets <- rename_datasets_in_list(AUC_TOEC90_datasets)
-    
-    all_dataframes <- do.call(c, renamed_datasets)
-    
-    
-    combined_df <- purrr::reduce(all_dataframes, full_join, by = c("BINNED_WT", "BIN"))
-    
-    target_attainment <- combined_df %>%
-      gather(TYPE, VALUE, matches("PER_UPPER_|PER_LOWER_"), factor_key = FALSE) %>%
-      mutate(
-        # Extract regimen name (everything before first underscore "_")
-        REGIMEN = sub("_.*", "", TYPE),
-        
-        # Label for upper/lower limit
-        TYPE_LIMIT = if_else(
-          str_detect(TYPE, "PER_UPPER_"), 
-          "Upper limit of AUC", 
-          "Lower limit of T>EC90"
-        ),
-        
-        # Define limit values
-        LIMIT = if_else(
-          str_detect(TYPE, "PER_UPPER_"),
-          paste0("limit =", round(upper_ci_obs_AUC), " ug*day/mL"),
-          paste0("limit =", round(lower_ci_obs_TOEC90), " days")
-        ),
-        
-        # Rename TYPE based on regimen
-        TYPE = case_when(
-          str_detect(TYPE, "Allometric_FFM$") ~ paste(REGIMEN, "Allometric FFM-based"),
-          str_detect(TYPE, "conventional$") ~ paste(REGIMEN, "Conventional (mg/kg)"),
-          str_detect(TYPE, "Allometric_WB$") ~ paste(REGIMEN, "Allometric WB-based"),
-          str_detect(TYPE, "Allometric_WB_custom$") ~ paste(REGIMEN, "Custom Allometric WB-based"),
-          TRUE ~ paste(REGIMEN, "Other")
-        )
-      ) %>%
-      # Use row-wise transformation to get the correct DOSE column
-      rowwise() %>%
-      mutate(
-        DOSE = case_when(
-          TYPE == paste(REGIMEN, "Allometric FFM-based") & paste0(REGIMEN, "_DOSE_Allometric_FFM") %in% names(pick(everything())) ~ 
-            paste0("Dose: ", getElement(pick(everything()), paste0(REGIMEN, "_DOSE_Allometric_FFM")), " mg"),
-          
-          TYPE == paste(REGIMEN, "Conventional (mg/kg)") & paste0(REGIMEN, "_DOSE_conventional") %in% names(pick(everything())) ~ 
-            paste0("Dose: ", getElement(pick(everything()), paste0(REGIMEN, "_DOSE_conventional")), " mg"),
-          
-          TYPE == paste(REGIMEN, "Allometric WB-based") & paste0(REGIMEN, "_DOSE_Allometric_WB") %in% names(pick(everything())) ~ 
-            paste0("Dose: ", getElement(pick(everything()), paste0(REGIMEN, "_DOSE_Allometric_WB")), " mg"),
-          
-          TYPE == paste(REGIMEN, "Custom Allometric WB-based") & paste0(REGIMEN, "_DOSE_Allometric_WB_custom") %in% names(pick(everything())) ~ 
-            paste0("Dose: ", getElement(pick(everything()), paste0(REGIMEN, "_DOSE_Allometric_WB_custom")), " mg"),
-          
-          TRUE ~ "Other"
-        )
-      ) %>%
-      ungroup()
-    
-    
-    plot <- ggplot(target_attainment, aes(x = BIN, y = VALUE, color = TYPE)) + 
-      geom_line(na.rm = TRUE) + 
-      geom_point(aes(text = DOSE)) +
-      facet_wrap(~TYPE_LIMIT) +
-      theme_bw() +  
-      labs(x = "Weight (kg)", y = "% of patients within limits") +
-      ggtitle("Target achievement of simulated patients' profiles") + 
-      theme(legend.position = "bottom", strip.text = element_text(size = 12)) +
-      scale_color_discrete(name = "")
-    
-    ggplotly(plot)
-    
-  }) 
-  
-  
-  
-  output$proposed_doses <- renderUI({
-    shiny::req(input$run_model)
-    shiny::req(input$select_sum_plot)
-    shiny::req(combined_regimens())
-    shiny::req(input$tab_selected == "Pharmacokinetics")
-    
-    data_frames <- combined_regimens()
-    
-    
-    DOSE_datasets <- lapply(data_frames, function(lst) {
-      lst[grep("^DOSE", names(lst))]
-    })
-    
-    Dose_sum <- DOSE_datasets[[input$select_sum_plot]][["DOSE_summary"]]
-    
-    shiny::validate(
-      shiny::need(!is.null(Dose_sum), "No dosing information found for the selected regimen.")
-    )
-    
-    # Generate a properly formatted table with kableExtra
-    table_html <- knitr::kable(Dose_sum, col.names = c("Weight Band", "Proposed Dose (mg)"), align = c("l", "c")) %>%
-      kableExtra::kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
-    
-    HTML(table_html)  # Return as HTML to be displayed
+    shiny::req(results_info())
+    plot_attainment(combined_regimens())
   })
   
   
+  output$proposed_doses <- renderUI({
+    doses <- selected_regimen()$DOSE_summary
+    
+    if (is.null(doses)) {
+      return(p(class = "mb-0", "This strategy sets the dose for each individual, so there is no single dose per weight band. ",
+               "Regimens based on weight bands show their doses here."))
+    }
+    
+    doses <- as.data.frame(doses)
+    bands <- as.character(doses[[1]])
+    bands[is.na(bands)] <- "Outside the weight bands"
+    # Order by the first number in the label, with "< 6 kg" first
+    band_start <- ifelse(startsWith(bands, "<"), -1, suppressWarnings(as.numeric(str_extract(bands, "[0-9.]+"))))
+    rows <- order(band_start)
+    flexible <- results_info()$regimens[[input$select_sum_plot]]$strategy == "Custom_schedule"
+    
+    div(
+      class = "ms-table-wrap",
+      tags$table(
+        class = "ms-table", style = "max-width: 420px;",
+        tags$thead(tags$tr(
+          tags$th("Weight band"),
+          tags$th(if (flexible) "Highest daily dose (mg)" else "Dose (mg)")
+        )),
+        tags$tbody(lapply(rows, function(i) {
+          tags$tr(tags$td(sub("^0", "", gsub(" 0", " ", bands[i]))), tags$td(class = "num", doses[[2]][i]))
+        }))
+      )
+    )
+  })
   
   
   #####################################
   ####        pk profile plot      ####
   #####################################
   
-  observeEvent(input$customize_filter, {
-    showModal(modalDialog(
-      title = "Customize Filter",
-      selectInput("filter_type", "Filter by:", 
-                  choices = c("Weight" = "WT", "Age" = "AGE", "Clearance" = "CL", "Volume of Distribution" = "V"), 
-                  selected = "weight"),
-      numericInput("min_val", "Min Value:", value = NA, min = 0, step = NA),
-      numericInput("max_val", "Max Value:", value = NA, min = 0, step = NA),
-      footer = tagList(
-        modalButton("Cancel"),
-        actionButton("apply_filter", "Apply Filter")
-      )
-    ))
-  })
-  
+  filter_labels <- c("WT" = "Weight (kg)", "AGE" = "Age (years)",
+                     "CL" = "Clearance", "V" = "Volume of distribution")
   
   # Reactive values to store filter settings
   filter_settings <- reactiveValues(
@@ -926,19 +993,39 @@ server <- function(input, output, session) {
     max_val = NULL
   )
   
-  # Handle the filter application in the server logic
+  observeEvent(input$customize_filter, {
+    available <- filter_labels[names(filter_labels) %in% names(selected_regimen()$pk_model_output)]
+    showModal(modalDialog(
+      title = "Filter individuals",
+      p("Show the concentration profile for part of the population."),
+      selectInput("filter_type", "Filter by", choices = setNames(names(available), available),
+                  selected = filter_settings$filter_type, width = "100%"),
+      div(
+        class = "two-cols",
+        numericInput("min_val", "Above", value = if (is.null(filter_settings$min_val)) NA else filter_settings$min_val, min = 0),
+        numericInput("max_val", "Below", value = if (is.null(filter_settings$max_val)) NA else filter_settings$max_val, min = 0)
+      ),
+      easyClose = TRUE,
+      footer = tagList(
+        if (!is.null(filter_settings$filter_type)) {
+          actionButton("clear_filter", "Clear filter", class = "btn-light me-auto")
+        },
+        modalButton("Cancel"),
+        actionButton("apply_filter", "Apply filter", class = "btn-primary")
+      )
+    ))
+  })
+  
+  observeEvent(input$clear_filter, {
+    filter_settings$filter_type <- NULL
+    filter_settings$min_val <- NULL
+    filter_settings$max_val <- NULL
+    removeModal()
+  })
+  
   observeEvent(input$apply_filter, {
-    # Validation
-    if (is.null(input$filter_type) || input$filter_type == "") {
-      showNotification("Please select a filter type.", type = "error")
-      return()
-    }
-    if (input$min_val < 0 || input$max_val <= 0) {
-      showNotification("Please enter numeric values greater than 0.", type = "error")
-      return()
-    }
-    if (input$min_val >= input$max_val) {
-      showNotification("Min Value should be less than Max Value.", type = "error")
+    if (!isTRUE(input$min_val >= 0) || !isTRUE(input$max_val > input$min_val)) {
+      showNotification("Enter two values, with the second one higher than the first.", type = "error")
       return()
     }
     
@@ -948,104 +1035,46 @@ server <- function(input, output, session) {
     removeModal()
   })
   
+  output$filter_label <- renderUI({
+    shiny::req(filter_settings$filter_type)
+    span(class = "tag tag-comparator me-2",
+         paste0(filter_labels[[filter_settings$filter_type]], ": ",
+                filter_settings$min_val, " to ", filter_settings$max_val))
+  })
+  
   output$pk_profiles_plot <- renderPlotly({
-    shiny::req(combined_regimens())
-    shiny::req(input$select_sum_plot)
-    shiny::req(input$tab_selected == "Pharmacokinetics")
-    
-    data_frames <- combined_regimens()
-    
-    pk_profile_data <- lapply(data_frames, function(lst) {
-      lst[grep("^pk_model_output", names(lst))]
-    })
-    
-    validate(
-      need(pk_profile_data[[input$select_sum_plot]], "No PK profile data found for selected regimen"),
-      need(pk_profile_data[[input$select_sum_plot]][["pk_model_output"]], "PK profile data is missing")
-    )
-    
-    pk_profile_data <- pk_profile_data[[input$select_sum_plot]][["pk_model_output"]]
+    regimen <- selected_regimen()
+    pk_profile_data <- regimen$pk_model_output
     
     # Apply filter if filter_type is set
     if (!is.null(filter_settings$filter_type)) {
-      filter_expr <-switch(filter_settings$filter_type,
-                           "WT" = quote(WT),
-                           "AGE" = quote(AGE),
-                           "CL" = quote(CL),
-                           "V" = quote(V),
-                           NULL)
-      
-      pk_profile_data <- pk_profile_data %>%
-        filter(!!filter_expr > filter_settings$min_val & !!filter_expr < filter_settings$max_val)
+      filter_column <- filter_settings$filter_type
+      shiny::validate(shiny::need(filter_column %in% names(pk_profile_data),
+                                  "This model does not report the filtered value. Clear the filter to see the profile."))
+      pk_profile_data <- pk_profile_data[
+        pk_profile_data[[filter_column]] > filter_settings$min_val &
+          pk_profile_data[[filter_column]] < filter_settings$max_val, ]
+      shiny::validate(shiny::need(nrow(pk_profile_data) > 0,
+                                  "No individuals match the filter. Widen or clear it."))
     }
     
     pk_profile_data <- pk_profile_data %>%
-      group_by(ID) %>%
       group_by(TIME) %>%
       summarise(
         median = median(CONC_CENT, na.rm = TRUE),
         p5 = quantile(CONC_CENT, 0.05, na.rm = TRUE),
         p95 = quantile(CONC_CENT, 0.95, na.rm = TRUE)) %>%
-      mutate(
-        TIME = TIME / 24,
-        TYPE = names(data_frames)[names(data_frames) == input$select_sum_plot])
+      mutate(TIME = TIME / 24)
     
-    plot <- plot_pk_profiles(data = pk_profile_data,
-                             log_y = FALSE, 
-                             treatment_duration = data_frames[[input$select_sum_plot]][["treatment_duration"]], use_loading_dose = F)
-    
-    ggplotly(plot)
-  }) #%>% bindCache(input$select_sum_plot, combined_regimens(), input$tab_selected == "Pharmacokinetics", filter_settings())
-  
-  range_settings <- reactiveValues(range_type = "perc_95")
-  
-  observeEvent(input$customize_range, {
-    showModal(
-      modalDialog(
-        title = "Select statistical range",
-        selectInput(
-          "Range_type",
-          "Range by:",
-          choices = c(
-            "IQR (25–75%)" = "IQR",
-            "5th–95th percentile" = "perc_95"
-          ),
-          selected = range_settings$range_type
-        ),
-        footer = tagList(
-          modalButton("Cancel"),
-          actionButton("apply_range", "Apply")
-        ),
-        easyClose = TRUE
-      )
-    )
+    colors <- regimen_colors(names(combined_regimens()))
+    plot_pk_profile(pk_profile_data, regimen$treatment_duration, colors[[input$select_sum_plot]])
   })
-    
-    observeEvent(input$apply_range, {
-      range_settings$range_type <- input$Range_type
-      removeModal()
-    })
-    
+  
     output$pk_stat <- render_gt({
-      shiny::req(combined_regimens())
-      shiny::req(input$select_sum_plot)
-      shiny::req(input$tab_selected == "Pharmacokinetics")
+      regimen <- selected_regimen()
+      range_type <- shiny::req(input$Range_type)
       
-      data_frames <- combined_regimens()
-      
-      pk_stat_data <- lapply(data_frames, function(lst) {
-        lst[grep("^pk_model_output", names(lst))]
-      })
-      validate(
-        need(!is.null(pk_stat_data),
-             "PK data is missing for the selected regimen")
-      )
-      
-      pk_stat_data <- pk_stat_data[[input$select_sum_plot]][["pk_model_output"]]
-      
-      pk_statistic <- pk_summary(pk_stat_data, 
-                                 data_frames[[input$select_sum_plot]][["treatment_duration"]],
-                                 range_settings$range_type)
+      pk_statistic <- pk_summary(regimen$pk_model_output, regimen$treatment_duration, range_type)
       
       pk_statistic <- pk_statistic %>% as.data.frame()
       
@@ -1053,8 +1082,8 @@ server <- function(input, output, session) {
       column_names <- colnames(pk_statistic)
       
       range_label <- switch(
-        range_settings$range_type,
-        "IQR" = "IQR (25th–75th percentile)",
+        range_type,
+        "IQR" = "interquartile range",
         "perc_95" = "5th–95th percentile"
       )
       
@@ -1064,7 +1093,7 @@ server <- function(input, output, session) {
       extracted_numbers <- as.numeric(extracted_numbers)
       
       pk_statistic <- pk_statistic %>%
-        rename_with(~ paste0("children (", extracted_numbers [2] , ")"), .cols = starts_with("Children")) %>%
+        rename_with(~ paste0("Children (", extracted_numbers [2] , ")"), .cols = starts_with("Children")) %>%
         rename_with(~ paste0("Adults (", extracted_numbers [3], ")"), .cols = starts_with("Adults")) %>%
         rename_with(~ paste0("Total (", extracted_numbers [4], ")"), .cols = starts_with("Total"))
       
@@ -1096,345 +1125,112 @@ server <- function(input, output, session) {
           locations = cells_title(groups = "subtitle")
         ) %>%
         tab_footnote(
-          footnote = "Children: ≤12 years; adults: >12 years.",
+          footnote = "Children: under 12 years; adults: 12 years and older.",
           locations = cells_column_labels(columns = starts_with("Children"))
         ) %>%
         tab_footnote(
-          footnote = "Children: ≤12 years; adults: >12 years.",
+          footnote = "Children: under 12 years; adults: 12 years and older.",
           locations = cells_column_labels(columns = starts_with("Adults"))
         ) %>%
         # Apply custom styling for a professional look
         tab_options(
-          table.font.size = "small",          # Set a smaller font size
-          heading.align = "center",          # Center-align the title and subtitle
-          column_labels.font.size = "medium",# Set medium size for column labels
-          table.border.top.color = "black",  # Add a top border for the table
-          table.border.bottom.color = "black",
-          data_row.padding = px(5),          # Add padding between rows
-          row.striping.include_table_body = TRUE, # Add row striping for readability
+          table.font.size = px(14),
+          table.font.color = chart_ink,
+          heading.align = "left",
+          heading.title.font.size = px(15),
+          heading.subtitle.font.size = px(13),
+          column_labels.font.weight = "600",
+          table.border.top.style = "none",
+          table.border.bottom.style = "none",
+          data_row.padding = px(8)
         ) %>%
         # Add alignment and format
-        cols_align(
-          align = "center",
-          columns = everything()
-        ) %>%
+        cols_align(align = "center", columns = -1) %>%
+        cols_align(align = "left", columns = 1) %>%
         fmt_markdown(columns = everything())
       
       return(pk_statistic)
     })
     
-    output$pk_model_stat <- render_gt({
-      shiny::req(model)
-      
-      if (input$model == "L. Verrest (2023)") {
-        pk_model_param <- model_parameter_verrest()
-        return(pk_model_param)
-      } else {
-        return(gt::gt(data.frame(Message = "The summary of the selected PK model is not available")))
-      }
-    })
-    
- 
   ###########################
   ###   Summary Table     ###
   ###########################
   
   output$combined_output <- renderUI({
-    shiny::req(input$run_model)
-    shiny::req(combined_regimens())
-    shiny::req(input$tab_selected == "Pharmacokinetics")
-    
-    
-    all_regimens <- regimen_data$regimens()
-    
+    info <- shiny::req(results_info())
     data_frames <- combined_regimens()
+    summary <- attainment_summary(data_frames, info$mode)
+    colors <- regimen_colors(names(data_frames))
+    shortening <- info$mode == "treatment_shortening"
     
-    Utility_score_mode <-all_regimens[[1]]$optimization_mode
-    
-    TEC90_datasets <- lapply(data_frames, function(lst) {
-      lst[grep("^sumplot", names(lst))]
-    })
-    
-    AUC_TOEC90_datasets <- lapply(data_frames, function(lst) {
-      lst[grep("^AUC_TOEC90_", names(lst))]
-    })
-    
-    regimens <- names(data_frames)
-    lows <- c()
-    upps <- c()
-    lows_TEC90 <- c()
-    
-  if (Utility_score_mode != "treatment_shortening") {
-      for (regimen in regimens) {
-        df_current <- AUC_TOEC90_datasets[[regimen]][[1]]
-        
-        # Calculate percentages (original method)
-        low_percent <- round(100 - (sum(df_current[, grep("^COUNT_LOWER", names(df_current))]) / 
-                                      sum(df_current[, grep("^COUNT_BIN", names(df_current))]) * 100), 2) 
-        upp_percent <- round(100 - (sum(df_current[, grep("^COUNT_UPPER", names(df_current))]) / 
-                                      sum(df_current[, grep("^COUNT_BIN", names(df_current))]) * 100), 2)
-        
-        lows <- c(lows, low_percent)
-        upps <- c(upps, upp_percent)
-        } 
-      }else if (Utility_score_mode == "treatment_shortening"){
-        for (regimen in regimens) {
-                  # Treatment shortening mode code here
-        df_current_TEC90 <- TEC90_datasets[[regimen]][[1]]
-        df_current <- AUC_TOEC90_datasets[[regimen]][[1]]
-        
-        T_EC90_data <- df_current_TEC90 %>% 
-          mutate(
-            LOWER_TEC90 = ifelse(T_EC90 > 9.175, 1, 0),
+    div(
+      class = "ms-table-wrap",
+      tags$table(
+        class = "ms-table",
+        tags$thead(tags$tr(
+          tags$th("Regimen"),
+          tags$th(paste0("T>EC90 at least ", info$tec90_limit, " days")),
+          tags$th(paste0("AUC no higher than ", info$auc_limit, " mg\u00b7day/L")),
+          if (shortening) tags$th("EC90 reached by day 9.2")
+        )),
+        tags$tbody(lapply(seq_len(nrow(summary)), function(i) {
+          name <- summary$regimen[i]
+          tags$tr(
+            tags$td(
+              span(class = "swatch", style = paste0("background: ", colors[[name]])),
+              span(class = "regimen-name", name),
+              if (i == 1) span(class = "tag tag-reference", "Reference"),
+              div(class = "regimen-meta", strategy_labels[[info$regimens[[name]]$strategy]])
+            ),
+            tags$td(pct_bar(summary$tec90[i], colors[[name]])),
+            tags$td(pct_bar(summary$auc[i], colors[[name]])),
+            if (shortening) tags$td(pct_bar(summary$onset[i], colors[[name]]))
           )
-        
-        basic_summary <- T_EC90_data %>% 
-          group_by(BINNED_WT, FLAG) %>% 
-          mutate(
-            COUNT_Lower_TEC90= sum(LOWER_TEC90), 
-            COUNT_BIN = n(),
-          ) %>% 
-          filter(row_number() == 1) %>% 
-          ungroup() %>% 
-          mutate(
-            PER_LOWER= 100 - ((COUNT_Lower_TEC90) / COUNT_BIN * 100)
-          ) %>% 
-          arrange(BINNED_WT)
-        
-        
-        upp_percent <- round(100 - (sum(df_current[, grep("^COUNT_UPPER", names(df_current))]) / 
-                                      sum(df_current[, grep("^COUNT_BIN", names(df_current))]) * 100), 2)
-        
-        
-        low_percent <- round(100 - (sum(df_current[, grep("^COUNT_LOWER", names(df_current))]) / 
-                                      sum(df_current[, grep("^COUNT_BIN", names(df_current))]) * 100), 2) 
-        
-        low_percent_TEC90 <- round(100 - (sum(basic_summary[, grep("^COUNT_Lower_TEC90", names(basic_summary))]) / 
-                                            sum(basic_summary[, grep("^COUNT_BIN", names(basic_summary))]) * 100), 2) 
-        
-        lows <- c(lows, low_percent)
-        upps <- c(upps, upp_percent)
-        lows_TEC90 <- c(lows_TEC90, low_percent_TEC90)
-        
-        }
-      }
-    
-    
-    if (Utility_score_mode == "treatment_shortening") {
-      result_df <- data.frame(
-        regimen_name = regimens,
-        lower_limit_TOEC90 = lows,
-        upper_limit_AUC = upps,
-        lower_limit_TEC90 = lows_TEC90
-      ) 
-      
-      table_html <- result_df %>%
-        knitr::kable(
-          col.names = c(
-            "Regimen Name",
-            "Lower Limit of T>EC90 (%)",
-            "Upper Limit of AUC (%)",
-            "Lower Limit of T≥EC90 ≥3h (%)"),
-          align = c('l', 'c', 'c', 'c'),
-          digits = 2,
-          format = "html"
-        ) %>%
-        kableExtra::kable_styling(
-          bootstrap_options = c("striped", "hover", "condensed"),
-          full_width = TRUE,
-          position = "center"
-        ) %>%
-        kableExtra::row_spec(0, bold = TRUE, background = "#f8f9fa") %>%
-        kableExtra::column_spec(1, bold = TRUE) %>%
-        kableExtra::add_header_above(c(" " = 1, "Target Attainment Metrics" = 3))
-      
-    } else {
-      result_df <- data.frame(
-        regimen_name = regimens,
-        lower_limit_TEC90 = lows,
-        upper_limit_AUC = upps
-      ) 
-      
-      table_html <- result_df %>%
-        knitr::kable(
-          col.names = c(
-            "Regimen Name",
-            "Lower Limit of T>EC90 (%)",
-            "Upper Limit of AUC (%)"),
-          align = c('l', 'c', 'c'),
-          digits = 2,
-          format = "html"
-        ) %>%
-        kableExtra::kable_styling(
-          bootstrap_options = c("striped", "hover", "condensed"),
-          full_width = TRUE,
-          position = "center"
-        ) %>%
-        kableExtra::row_spec(0, bold = TRUE, background = "#f8f9fa") %>%
-        kableExtra::column_spec(1, bold = TRUE) %>%
-        kableExtra::add_header_above(c(" " = 1, "Target Attainment Metrics" = 2))
-    }
-    
-    # Return as HTML
-    HTML(table_html)
+        }))
+      )
+    )
   })
   
+  
+  exposure_metrics <- reactive({
+    if (results_info()$mode == "treatment_shortening") c("AUC", "TEC90", "T_EC90") else c("AUC", "TEC90")
+  })
+  
+  output$sum_plot_ui <- renderUI({
+    shiny::req(results_info())
+    plotOutput("sum_plot", height = paste0(320 * length(exposure_metrics()), "px"))
+  })
   
   output$sum_plot <- renderPlot({
-    shiny::req(input$run_model)
-    shiny::req(input$select_sum_plot)
-    shiny::req(input$select_sum_plot_ref)
-    shiny::req(combined_regimens())
-    shiny::req(input$tab_selected == "Pharmacokinetics")
-    
-
-    all_regimens <- regimen_data$regimens()
-    
-    data_frames <- combined_regimens()
-    
-    Utility_score_mode <-all_regimens[[1]]$optimization_mode
-    
-    sumplot_datasets <- lapply(data_frames, function(lst) {
-      lst[grep("^sumplot", names(lst))]
-    })
-    
-    # Validate data exists for selected regimen
-    shiny::validate(
-      shiny::need(!is.null(sumplot_datasets[[input$select_sum_plot]]), 
-                  "No data found for the selected regimen."),
-      shiny::need(!is.null(sumplot_datasets[[input$select_sum_plot_ref]]), 
-                  "No reference data found for the selected regimen.")
+    target_attainment_sumplots(
+      ref_data = reference_regimen()$sumplot,
+      binned_df = selected_regimen()$sumplot,
+      limits = c(AUC = results_info()$auc_limit, TEC90 = results_info()$tec90_limit, T_EC90 = 9.175),
+      metrics = exposure_metrics()
     )
-    
-    
-    
-    if (Utility_score_mode == "treatment_shortening") {
-      plot <- target_attainment_sumplots_treatment_shortening(ref_data = sumplot_datasets[[input$select_sum_plot_ref]][["sumplot"]],
-                                                              binned_df = sumplot_datasets[[input$select_sum_plot]][["sumplot"]],
-                                                              dosing_strategy = names(data_frames)[names(data_frames) == input$select_sum_plot],
-                                                              names(data_frames)[names(data_frames) == input$select_sum_plot_ref])
-    }else{
-      plot <- target_attainment_sumplots(ref_data = sumplot_datasets[[input$select_sum_plot_ref]][["sumplot"]],
-                                       binned_df = sumplot_datasets[[input$select_sum_plot]][["sumplot"]],
-                                       dosing_strategy = names(data_frames)[names(data_frames) == input$select_sum_plot],
-                                       names(data_frames)[names(data_frames) == input$select_sum_plot_ref])
-    
-    }
- 
-    return(plot)
-  }) %>% bindCache(input$select_sum_plot,input$select_sum_plot_ref, combined_regimens(),input$tab_selected == "Pharmacokinetics")
-
+  }, res = 96)
+  
   output$attainment_caption <- renderUI({
-    shiny::req(input$run_model)
-    shiny::req(input$select_sum_plot)
-    shiny::req(input$select_sum_plot_ref)
-    shiny::req(combined_regimens())
-    shiny::req(input$tab_selected == "Pharmacokinetics")
-    
-    data_frames <- combined_regimens()
-    
-    caption_text <- HTML(paste0(
-      "The yellow shaded area indicates the Tukey's hinges range for <b>",  
-      names(data_frames)[names(data_frames) == input$select_sum_plot_ref], 
-      "</b>, while the dashed green line represents the target attainment limit.<br>",
-      "Box plots show the distribution of AUC and TEC90 values across weight bins for <b>",  
-      names(data_frames)[names(data_frames) == input$select_sum_plot], 
-      "</b>, excluding outliers.<br>",
-      "Numbers above each weight bin indicate the number of individuals in that bin."
-    ))
-    
-    return(caption_text)
+    shiny::req(results_info(), input$select_sum_plot, input$select_sum_plot_ref)
+    p(class = "caption",
+      "Boxes show ", tags$b(input$select_sum_plot), " without outliers. The grey area is the range of ",
+      tags$b(input$select_sum_plot_ref), " (Tukey whiskers) and the dashed line is the target. ",
+      "Numbers above the boxes are individuals per weight.")
   })
   
-  output$tec90_limit <- renderValueBox({
-    shiny::req(input$run_model)
-    shiny::req(combined_regimens())
-    valueBox(
-      value = paste0(lower_ci_obs_TOEC90, " days"),
-      subtitle = "Limit of the lower boundary of T>EC90",
-      icon = icon("chart-line"))
-  })
-  
-  output$auc_limit <- renderValueBox({
-    shiny::req(input$run_model)
-    shiny::req(combined_regimens())
-    valueBox(
-      value = paste0(upper_ci_obs_AUC, " mg/L*day"),
-      subtitle = "Limit of the higher boundary of AUC",
-      icon = icon("chart-bar"))
-  })
-
-    ###########################
+  ###########################
   ###   Pharmacodynamics  ###
   ###########################
- output$hazard_sumplot <- renderPlot({
-    shiny::req(input$run_model)
-    shiny::req(input$select_hazard_sumplot)
-    shiny::req(input$select_hazard_sumplot_ref)
-    shiny::req(combined_regimens())
-    shiny::req(input$tab_selected == "pd")
-    
-    
-    data_frames <- combined_regimens()
-    
-    
-    sumplot_datasets <- lapply(data_frames, function(lst) {
-      lst[grep("^sumplot", names(lst))]
-    })
-    
-    
-    # Validate data exists for selected regimen
-    shiny::validate(
-      shiny::need(!is.null(sumplot_datasets[[input$select_hazard_sumplot]]), 
-                  "No data found for the selected regimen."),
-      shiny::need(!is.null(sumplot_datasets[[input$select_hazard_sumplot_ref]]), 
-                  "No refernce data found for the selected regimen."),
-    )
-    
-    sumplot_datasets[[input$select_hazard_sumplot]][["sumplot"]] <- sumplot_datasets[[input$select_hazard_sumplot]][["sumplot"]] %>%
-      rename_with(~ "DOSE", .cols = starts_with("DOSE")) %>%
-      mutate(`DOSE (mg)` = as.factor(DOSE))
-    
-    ref_data <- sumplot_datasets[[input$select_hazard_sumplot_ref]][["sumplot"]]
-    
-    bounds <- calc_bounds(ref_data, "hazard")
-    
-    plot <- ggplot(sumplot_datasets[[input$select_hazard_sumplot]][["sumplot"]], 
-                   aes(x = BINNED_WT, y = hazard, fill = `DOSE (mg)`)) +
-      geom_rect(
-        xmin = -Inf, xmax = Inf,
-        ymin = bounds[1], ymax = bounds[2],
-        fill = "lightyellow", alpha = 0.3
-      ) +
-      geom_boxplot(alpha = 0.8, outlier.shape = NA) +
-      labs(
-        title = "Relapse Hazard Ratio",
-        subtitle = "Distribution of hazard ratios across weight bands at the end of treatment",
-        x = "Weight (kg)",
-        y = "Hazard Ratio",
-        caption = paste(
-          "The yellow shaded area represents the Tukey's hinges range for ", input$select_hazard_sumplot_ref, ".\n",
-          "Box plots represent the distribution of relapse hazard ratio across weights for ", input$select_hazard_sumplot, " (excluding outliers)."
-        )) +
-      theme_minimal() +
-      theme(
-        plot.title = element_text(face = "bold", size = 16),
-        plot.subtitle = element_text(size = 12, color = "gray50"),
-        axis.title = element_text(face = "bold", size = 12),
-        axis.text = element_text(size = 10),
-        axis.text.x = element_text(angle = 45, hjust = 1),
-        legend.position = "top",
-        legend.title = element_text(face = "bold"),
-        panel.grid.major = element_line(color = "gray90"),
-        panel.grid.minor = element_line(color = "gray95"),
-        plot.margin = margin(t = 20, r = 20, b = 20, l = 20),
-        plot.caption = element_text(hjust = 0)
-        
-      )
-    
-    return(plot)
-  }) %>% bindCache(input$select_hazard_sumplot,input$select_hazard_sumplot_ref,
-                             combined_regimens(),input$tab_selected == "pd")
+  output$hazard_sumplot <- renderPlot({
+    plot_hazard(selected_regimen()$sumplot, reference_regimen()$sumplot)
+  }, res = 96)
+  
+  output$hazard_caption <- renderUI({
+    shiny::req(results_info(), input$select_sum_plot, input$select_sum_plot_ref)
+    p(class = "caption",
+      "Boxes show ", tags$b(input$select_sum_plot), " without outliers. The grey area is the range of ",
+      tags$b(input$select_sum_plot_ref), " (Tukey whiskers).")
+  })
   
   
   ##############################
