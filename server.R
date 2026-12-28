@@ -563,8 +563,7 @@ server <- function(input, output, session) {
     # Extract maintenance dose frequency and interval
     mainta_freq <- first_regimen$maintenance_dose$frequency
     mainta_interval <- first_regimen$maintenance_dose$interval
-    utility_score_mode <- first_regimen$optimization_mode
-    custom_strength <- first_regimen$custom_dose_strengt
+    include_adherence <- isTRUE(first_regimen$include_adherence)
     
     
     ref_data <- create_allom_dataset(
@@ -586,8 +585,9 @@ server <- function(input, output, session) {
       end = input$End_sim,
       delta = input$delta_sim,
       mode = "defulat",
-      Utility_score_mode = utility_score_mode,
-      dosage = custom_strength)
+      adherence = include_adherence,
+      # The reference run counts tablets with the strengths available today
+      dose_strength = NA)
     
     
     
@@ -633,7 +633,7 @@ server <- function(input, output, session) {
       maint_interval <- current_regimen$maintenance_dose$interval
       weight_bands <- current_regimen$loading_dose$weight_bands
       custom_doses <- current_regimen$custom_doses
-      utility_score_mode <- current_regimen$optimization_mode
+      include_adherence <- isTRUE(current_regimen$include_adherence)
       custom_strength <- current_regimen$custom_dose_strength
       
       
@@ -658,8 +658,8 @@ server <- function(input, output, session) {
                                     end = input$End_sim,
                                     delta = input$delta_sim,
                                     mode = "defulat",
-                                    Utility_score_mode = utility_score_mode,
-                                    dosage = custom_strength),
+                                    adherence = include_adherence,
+                                    dose_strength = custom_strength),
                                   "Conventional" = create_lin_dataset(
                                     data = data()$WHO_data_HT_WT_FFM,
                                     model = model(),
@@ -678,8 +678,8 @@ server <- function(input, output, session) {
                                     end = input$End_sim,
                                     delta = input$delta_sim,
                                     mode = "defulat",
-                                    Utility_score_mode = utility_score_mode,
-                                    dosage = custom_strength),
+                                    adherence = include_adherence,
+                                    dose_strength = custom_strength),
                                   "Allometric_WB" = create_allometric_WB_dosing(
                                     data = data()$WHO_data_HT_WT_FFM,
                                     model = model(),
@@ -698,8 +698,8 @@ server <- function(input, output, session) {
                                     end = input$End_sim,
                                     delta = input$delta_sim,
                                     mode = "defulat", 
-                                    Utility_score_mode = utility_score_mode,
-                                    dosage = custom_strength),
+                                    adherence = include_adherence,
+                                    dose_strength = custom_strength),
                                   "costum_allometric_WB" = create_costum_allometric_WB_dosing(
                                     data = data()$WHO_data_HT_WT_FFM,
                                     model = model(),
@@ -719,8 +719,8 @@ server <- function(input, output, session) {
                                     end = input$End_sim,
                                     delta = input$delta_sim,
                                     mode = "defulat",
-                                    Utility_score_mode = utility_score_mode,
-                                    dosage = custom_strength),
+                                    adherence = include_adherence,
+                                    dose_strength = custom_strength),
                                   "Custom_schedule" = create_flexible_schedule(
                                     data = data()$WHO_data_HT_WT_FFM,
                                     model = model(),
@@ -732,7 +732,9 @@ server <- function(input, output, session) {
                                     lower = lower_ci_obs_TOEC90,
                                     end = input$End_sim,
                                     delta = input$delta_sim,
-                                    mode = "defulat"
+                                    mode = "defulat",
+                                    adherence = include_adherence,
+                                    dose_strength = custom_strength
                                   ))
       
       # Add the generated regimen to the list with its name
@@ -1162,8 +1164,7 @@ server <- function(input, output, session) {
     upps <- c()
     lows_TEC90 <- c()
     
-  if (Utility_score_mode == "regular" || Utility_score_mode == "dosage_form") {
-      # ORIGINAL CODE (no dosage optimization)
+  if (Utility_score_mode != "treatment_shortening") {
       for (regimen in regimens) {
         df_current <- AUC_TOEC90_datasets[[regimen]][[1]]
         

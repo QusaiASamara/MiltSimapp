@@ -31,18 +31,22 @@ regimen_server <- function(id) {
         selectInput(ns("optimization_mode"),
                     "Select Optimization Mode",
                     choices = c("Regular Mode" = "regular",
-                                "Dosage Form Optimization" = "dosage_form",
                                 "Treatment Shortening" = "treatment_shortening"),
                     selected = "regular",
                     selectize = FALSE),
         
+        materialSwitch(ns("include_adherence"),
+                       "Include an Adherence Component",
+                       value = FALSE,
+                       status = "primary"),
+        
         conditionalPanel(
-          condition = sprintf("input['%s'] == 'dosage_form'", ns("optimization_mode")),
+          condition = sprintf("input['%s'] == true", ns("include_adherence")),
           numericInput(ns("custom_dose_strength"),
-                       "Proposed Scorable Dosage Form Strength (mg)",
+                       "Proposed Tablet Strength (mg)",
                        value = NULL,
                        min = 1),
-          helpText("Enter the proposed scorable strength for candidate dosage forms. For the Allometric FFM-based reference regimen, leave this field empty (NA)."),
+          helpText("The number of tablets per dose sets the probability that each scheduled dose is taken. Leave the strength empty to count tablets with the 50 mg and 10 mg strengths that are available today."),
         ),
         
         textInput(ns("regimen_name"), "Regimen Name", ""),
@@ -544,6 +548,39 @@ regimen_server <- function(id) {
     output$validation_message <- renderText({
       validation_message()
     })
+    # Read the dose typed for every treatment day and weight band
+    collect_flexible_schedule <- function() {
+      
+      n_days <- as.integer(input$schedule_days)
+      
+      if (!isTRUE(is.finite(n_days)) || n_days < 1 || n_days > 365) {
+        stop("Treatment duration must be between 1 and 365 days.")
+      }
+      
+      bands <- parse_schedule_bands(input$schedule_weight_bands)
+      
+      doses <- vapply(seq_len(nrow(bands)), function(i) {
+        vapply(seq_len(n_days), function(day) {
+          value <- input[[paste0("schedule_dose_", i, "_", day)]]
+          if (is.null(value) || is.na(value)) NA_real_ else as.numeric(value)
+        }, numeric(1))
+      }, numeric(n_days))
+      
+      doses <- matrix(doses, nrow = n_days, ncol = nrow(bands))
+      
+      if (anyNA(doses)) {
+        stop("Every treatment day needs a dose in every weight band. Use 0 for a day off.")
+      }
+      if (any(doses < 0)) {
+        stop("Doses cannot be negative.")
+      }
+      if (all(doses == 0)) {
+        stop("At least one day must have a dose above 0.")
+      }
+      
+      list(days = n_days, bands = bands, doses = doses)
+    }
+    
     # Save regimen with proper custom dose handling
     observeEvent(input$save_regimen, {
       
@@ -652,6 +689,7 @@ regimen_server <- function(id) {
         id = regimen_id,
         name = input$regimen_name,
         optimization_mode = input$optimization_mode,
+        include_adherence = isTRUE(input$include_adherence),
         custom_dose_strength = input$custom_dose_strength,
         strategy = input$dosing_strategy,
         loading_dose = if (input$include_loading) {

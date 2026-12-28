@@ -1,11 +1,6 @@
 rsconnect/shinyapps.io/yczh18-qusai0samara/Miltsim.dcf
 optimized_ui.R
 .Rhistory
-*.R
-.RDataTmp1
 .RData
-.Rhistory
-.RData
-.Rhistory
-.RData
-.RData
+.RDataTmp*
+.Rproj.user/

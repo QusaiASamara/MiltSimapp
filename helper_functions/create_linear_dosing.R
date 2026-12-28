@@ -8,14 +8,9 @@ create_lin_dataset <- function(data, model,weight, seed,  use_loading_dose = FAL
                                weight_bands = NULL,
                                TSWITCH_val,
                                upper,lower,
-                               end, delta, mode, Utility_score_mode, dosage ) {
+                               end, delta, mode, adherence = FALSE, dose_strength = NA) {
   
   id_count <- data$ID
-  
-  ##Adherence
-  
-  THETA0 <- 3.5293918      # baseline adherence
-  THETA1 <- -0.3368967   # pill burden effect
   
   # If loading dose is enabled, create both loading and maintenance doses
   if (use_loading_dose && !is.null(load_freq) && !is.null(load_interval)) {
@@ -87,26 +82,16 @@ create_lin_dataset <- function(data, model,weight, seed,  use_loading_dose = FAL
     NM_lin <- NM_lin %>%
       filter(FLOORED_WT < weight) %>%
       mutate(
-        PILLS = ceiling(calculate_pillcount(AMT, dosage)),
-        LOGIT_ADH = THETA0 + THETA1 * PILLS,
-        ADH = if (Utility_score_mode == "dosage_form") {
-          exp(LOGIT_ADH) / (1 + exp(LOGIT_ADH))
-        } else {
-          rep(1, length(LOGIT_ADH))
-        }
+        PILLS = adherence_pills(AMT, adherence, dose_strength),
+        ADH = adherence_probability(PILLS, adherence)
       ) %>%
       dplyr::select(ID, TIME, EVID, CMT, II, ADDL, AMT, PILLS, ADH, AGE, SEX, HT, WT, FFM) %>% 
       arrange(ID, TIME)
     
-  set.seed(seed)
-  
-  Conventional_model <- model %>%
-    data_set(NM_lin) %>%
-    carry.out(a.u.g) %>%
-    obsaug %>%
-    param(TSWITCH= (treatment_duration + TSWITCH_val)*24)%>%
-    mrgsim(delta = delta, end = end * 24) %>%
-    as.data.frame()
+  Conventional_model <- simulate_regimen(
+    model, NM_lin, seed = seed, end = end * 24, delta = delta,
+    tswitch = (treatment_duration + TSWITCH_val) * 24
+  )
   
   # conventional_pk <- Conventional_model %>%
   #   group_by(TIME) %>%
