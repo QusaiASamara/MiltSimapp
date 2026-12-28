@@ -16,6 +16,7 @@ THETA9        : 1.84        : h0
 THETA10       : 167.28      : I50
 CD_MED        : 70          : Reference cumulative dose (mg/kg) for the F covariate
 
+
 $PARAM @covariates
 FFM = 40;
 AGE = 70;
@@ -24,7 +25,8 @@ HT = 70;
 SEX = 70;
 FLAG = 1;
 TSWITCH = 0 // Time after which to start calculating EOC AUC (e.g., day 58)
-
+ADH   = 1 // missed doses are drawn in simulate_regimen.R
+PILLS = 1
 
 
 $OMEGA @annotated
@@ -173,4 +175,4 @@ double MIL = TEC90;
 double h = h0 * (1- (MIL/(I50+MIL)));
 
 $CAPTURE
-CONC_CENT T_EC90 AMT AUC_inf Cmax h Tmax FFM DDOS_calc COVF1 COVF2 F_DEPOT AGE WT HT SEX FLAG CL KE V 
+CONC_CENT T_EC90 AMT AUC_inf Cmax h Tmax FFM PILLS ADH DDOS_calc COVF1 COVF2 F_DEPOT AGE WT HT SEX FLAG CL KE V 
