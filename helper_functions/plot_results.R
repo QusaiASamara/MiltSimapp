@@ -33,18 +33,26 @@ attainment_summary <- function(data_frames, mode) {
   do.call(rbind, rows)
 }
 
-# Percentage within each limit per weight bin, in long format
+# Percentage within each limit per weight bin, in long format and in order of
+# weight. create_bin() pools the individuals below 6 kg, from 60 to 69 kg (no
+# label) and from 70 kg (labelled "> 60"), and its labels do not sort by weight.
 attainment_by_weight <- function(data_frames) {
   rows <- lapply(names(data_frames), function(name) {
     df <- as.data.frame(attainment_data(data_frames[[name]]))
     data.frame(
       regimen = name,
       weight = df$BIN,
-      weight_label = ifelse(df$BINNED_WT %in% "< 6", "below 6 kg", paste("at", df$BIN, "kg")),
+      weight_group = case_when(
+        df$BIN < 6 ~ "<6",
+        df$BIN >= 70 ~ "70+",
+        df$BIN >= 60 ~ "60-69",
+        TRUE ~ as.character(df$BIN)
+      ),
       dose = df[[grep("^DOSE_", names(df))[1]]],
       tec90 = df[[grep("^PER_LOWER_", names(df))[1]]],
       auc = df[[grep("^PER_UPPER_", names(df))[1]]]
-    )
+    ) %>%
+      arrange(weight)
   })
   do.call(rbind, rows)
 }
@@ -78,7 +86,7 @@ plot_attainment <- function(data_frames) {
         name = name, legendgroup = name, showlegend = showlegend,
         line = list(color = colors[[name]], width = 2),
         marker = list(color = colors[[name]], size = 7),
-        text = paste0(df$weight_label, "<br>Dose ", df$dose, " mg"),
+        text = paste0("at ", df$weight_group, " kg<br>Dose ", df$dose, " mg"),
         hovertemplate = "%{y:.1f}% %{text}"
       )
     }
