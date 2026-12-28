@@ -55,6 +55,9 @@ EPS1          : 0.098   : proportional_PK // Wendy
 $MAIN
 double CL = THETA1 * pow(FFM/25,0.75) * exp(ETA1)  ;
 double V2 = THETA2 * pow(FFM/25,1)  * exp(ETA1*THETA11);
+//IIV in V2/F was not unidentifiable, but high correlation between CL/F and V2/F 
+//was suggested by sampling importance resampling result. Therefore, the same 
+//variance was assumed for IIV in CL/F nd V2/F, and a scaling factor of 0.45 was estimated.
 double KAPKDL = THETA3 * PKDL          ;
 double KAVL   = THETA4 * VL            ;
 double KA     = KAPKDL + KAVL          ;
